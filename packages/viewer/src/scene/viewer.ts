@@ -32,8 +32,8 @@ export class Viewer {
   readonly renderer: WebGLRenderer;
 
   readonly #bodies = new Map<string, BodyView>();
-  /** A thicker orange line over selected edges; a one-pixel one is easy to lose. */
-  readonly #selectedEdges = new EdgeHighlight();
+  /** Thicker lines over hovered and selected edges; a one-pixel one is easy to lose. */
+  readonly #edgeHighlight = new EdgeHighlight();
   readonly #grid: Grid | null;
   readonly #buildVolume = new BuildVolume();
   #analysis: AnalysisMode = 'none';
@@ -66,7 +66,7 @@ export class Viewer {
     if (this.#grid) this.scene.add(this.#grid);
     this.#buildVolume.visible = false;
     this.scene.add(this.#buildVolume);
-    this.scene.add(this.#selectedEdges.object);
+    for (const object of this.#edgeHighlight.objects) this.scene.add(object);
 
     this.picker = new Picker(() => this.#bodies.values());
     this.selection.subscribe(() => this.#syncHighlights());
@@ -189,7 +189,7 @@ export class Viewer {
       this.#height = h;
       this.renderer.setSize(w, h, false);
       // Fat lines are screen-space quads and size themselves from the viewport.
-      this.#selectedEdges.setViewport(w, h);
+      this.#edgeHighlight.setViewport(w, h);
     }
   }
 
@@ -352,9 +352,10 @@ export class Viewer {
       body.vertexMaterial.setSelected(this.selection.indicesByBody('vertex').get(body.bodyId) ?? []);
     }
 
-    this.#selectedEdges.update(
+    this.#edgeHighlight.update(
       [...this.#bodies].map(([id, view]) => [id, view.data] as const),
       this.selection.indicesByBody('edge'),
+      hover?.kind === 'edge' ? { bodyId: hover.bodyId, index: hover.index } : null,
     );
   }
 
@@ -362,7 +363,7 @@ export class Viewer {
     this.stop();
     for (const id of [...this.#bodies.keys()]) this.removeBody(id);
     this.#grid?.dispose();
-    this.#selectedEdges.dispose();
+    this.#edgeHighlight.dispose();
     this.renderer.dispose();
   }
 }
