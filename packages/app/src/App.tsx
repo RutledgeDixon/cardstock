@@ -233,6 +233,25 @@ export function App() {
   const [treeMenuAt, setTreeMenuAt] = useState<{ top: number; left: number } | null>(null);
   /** Where the sketch bar's constraint flyout sits, or null when closed. */
   const [notice, setNotice] = useState<{ text: string; kind: 'info' | 'error' } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /**
+   * Raise a notice. Info fades; an error waits to be read.
+   *
+   * Errors used to be set straight into the state from half a dozen places, with no
+   * timer on any of them, so "No constraint applies to this selection" sat on the
+   * screen for the rest of the session with no way to get rid of it. Going through one
+   * place means every notice behaves the same and the pending timer is always cleared
+   * — a stale one from the last notice would otherwise wipe this one early.
+   */
+  const showNotice = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
+    clearTimeout(noticeTimer.current);
+    setNotice({ text, kind });
+    if (kind === 'info') noticeTimer.current = setTimeout(() => setNotice(null), 3200);
+  }, []);
+  const dismissNotice = useCallback(() => {
+    clearTimeout(noticeTimer.current);
+    setNotice(null);
+  }, []);
   const [sketchInfo, setSketchInfo] = useState<{
     open: boolean; tool: string; dof: number | null; status: string;
     inference: string | null; selected: number;
@@ -293,10 +312,7 @@ export function App() {
     const handles = new Map<string, string>();
     core.current = { viewer, doc, kernel, registry, busy: false, handles, solver };
 
-    const notify = (text: string, kind: 'info' | 'error' = 'info') => {
-      setNotice({ text, kind });
-      setTimeout(() => setNotice(null), 3200);
-    };
+    const notify = (text: string, kind: 'info' | 'error' = 'info') => showNotice(text, kind);
 
     // One implementation, so the sketch path and the modelling path cannot drift: both
     // had the same missing guard, and only one of them would have been noticed.
@@ -927,7 +943,7 @@ export function App() {
     const command = core.current?.registry.get(id);
     if (!command) return;
     const enabled = command.enabled(hostState());
-    if (enabled !== true) { setNotice({ text: String(enabled), kind: 'error' }); return; }
+    if (enabled !== true) { showNotice(String(enabled), 'error'); return; }
     void command.run();
   }, []);
 
@@ -1202,7 +1218,7 @@ export function App() {
               ? { ...current, selected: session.selected.size }
               : current));
             if (session.selected.size === 0) {
-              setNotice({ text: 'Select some sketch geometry first', kind: 'error' });
+              showNotice('Select some sketch geometry first', 'error');
               return;
             }
             const applicable = core.current?.registry
@@ -1210,7 +1226,7 @@ export function App() {
               .filter((r) => r.enabled === true) ?? [];
             if (applicable.length === 0) {
               const kinds = [...session.selected].map((id) => session.sketch.entity(id)?.type ?? '?').join(', ');
-              setNotice({ text: `No constraint applies to this selection (${kinds})`, kind: 'error' });
+              showNotice(`No constraint applies to this selection (${kinds})`, 'error');
               return;
             }
             setRadial({ context: 'sketch', at: { x: e.clientX, y: e.clientY }, constrain: true });
@@ -1252,7 +1268,7 @@ export function App() {
             onContextMenu={(id, at) => { setFocused(id); setTreeMenuAt({ top: at.y, left: at.x }); }}
             onReorder={(id, toIndex) => {
               const result = doc.moveFeature(id, toIndex);
-              if (!result.ok) setNotice({ text: result.reason ?? 'Cannot move there', kind: 'error' });
+              if (!result.ok) showNotice(result.reason ?? 'Cannot move there', 'error');
               else rebuildNow();
             }}
           />
@@ -1498,7 +1514,7 @@ export function App() {
                     if (e.key !== 'Enter' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
                     const error = sessionRef.current?.setDimension(
                       dimension.id, e.currentTarget.value);
-                    if (error) { setNotice({ text: error, kind: 'error' }); return; }
+                    if (error) { showNotice(error, 'error'); return; }
                     setEditingDimension(null);
                     syncSketchFromApp();
                     rebuildNow();
@@ -1581,7 +1597,20 @@ export function App() {
         </div>
       )}
 
-      {notice && <div className={`notice notice-${notice.kind}`}>{notice.text}</div>}
+      {notice && (
+        <div className={`notice notice-${notice.kind}`} role="status">
+          <span className="notice-text">{notice.text}</span>
+          <button
+            type="button"
+            className="notice-close"
+            aria-label="Dismiss"
+            title="Dismiss"
+            onClick={dismissNotice}
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 

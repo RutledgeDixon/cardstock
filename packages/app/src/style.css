@@ -262,9 +262,15 @@ kbd {
 /* ---------------------------------------------------------------- notice */
 .notice {
   position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 40;
-  padding: 7px 14px;
+  padding: 7px 8px 7px 14px;
+  display: flex; align-items: center; gap: 10px;
 }
 .notice-error { color: var(--danger); border-color: #5a3a32; }
+.notice-close {
+  flex: none; width: 18px; height: 18px; border-radius: 4px;
+  color: var(--dim); font-size: 14px; line-height: 1;
+}
+.notice-close:hover { color: var(--ink); background: #2a303b; }
 
 /* ---------------------------------------------------------------- sketch mode */
 .sketchbar {
