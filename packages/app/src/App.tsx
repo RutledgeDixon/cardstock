@@ -1384,20 +1384,13 @@ export function App() {
       )}
 
       {treeMenuAt && registry && (
-        <>
-          {/* A scrim so a click anywhere else closes it; the flyout stops propagation. */}
-          <div
-            className="flyout-scrim"
-            onPointerDown={() => setTreeMenuAt(null)}
-            onContextMenu={(e) => { e.preventDefault(); setTreeMenuAt(null); }}
-          />
-          <Submenu
-            items={registry.forContext('tree-item', hostState())}
-            anchor={treeMenuAt}
-            title={focusedFeature?.name ?? 'Feature'}
-            onRun={(id) => { run(id); setTreeMenuAt(null); }}
-          />
-        </>
+        <Submenu
+          items={registry.forContext('tree-item', hostState())}
+          anchor={treeMenuAt}
+          title={focusedFeature?.name ?? 'Feature'}
+          onRun={(id) => { run(id); setTreeMenuAt(null); }}
+          onClose={() => setTreeMenuAt(null)}
+        />
       )}
 
       {aboutOpen && (

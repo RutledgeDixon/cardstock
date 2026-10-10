@@ -165,7 +165,6 @@ b { color: var(--accent); font-weight: 600; }
 
 /* A transparent catch-all under a flyout that was opened by right-click rather than by
    hover, so clicking anywhere else dismisses it. Sits below the flyout, above the page. */
-.flyout-scrim { position: fixed; inset: 0; z-index: 25; }
 
 /* ---------------------------------------------------------------- radial menu */
 .radial-scrim { position: fixed; inset: 0; z-index: 20; }

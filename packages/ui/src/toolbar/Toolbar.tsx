@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CommandRegistry, CommandState } from '@cardstock/commands';
 import { Submenu } from '../submenu/Submenu.js';
 
@@ -24,25 +24,6 @@ export function Toolbar({
   const [openGroup, setOpenGroup] = useState<{ id: string; top: number; right: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
-
-  // Close on a click anywhere else, and on Escape — a flyout that traps the pointer is
-  // worse than no flyout.
-  useEffect(() => {
-    if (!openGroup) return;
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as HTMLElement;
-      if (panelRef.current?.contains(target)) return;
-      if (target.closest('.submenu')) return; // the submenu is portalled outside the panel
-      setOpenGroup(null);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenGroup(null); };
-    window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [openGroup]);
 
   /**
    * Open a group, or keep it open.
@@ -125,6 +106,7 @@ export function Toolbar({
                 anchor={{ top: openGroup!.top, right: openGroup!.right }}
                 {...(enabled !== true ? { blocked: String(enabled) } : {})}
                 onRun={(id) => { onRun(id); setOpenGroup(null); }}
+                onClose={() => setOpenGroup(null)}
                 onEnter={() => hold(command.id)}
                 onLeave={release}
               />

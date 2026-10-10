@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ResolvedCommand } from '@cardstock/commands';
 
@@ -35,12 +35,23 @@ export interface SubmenuProps {
    */
   readonly blocked?: string;
   readonly onRun: (id: string) => void;
+  /**
+   * Dismiss: a press anywhere else, or Escape.
+   *
+   * Handled HERE rather than by whoever opened the menu, because every flyout should
+   * get rid of itself the same way and two callers had already written two different
+   * answers. The toolbar listened for an outside press and for Escape; the feature
+   * tree laid a full-screen scrim over the page instead, which ignored Escape and
+   * swallowed the click that dismissed it — so closing that menu cost a click, and the
+   * thing you were reaching for needed a second one.
+   */
+  readonly onClose?: () => void;
   readonly onEnter?: () => void;
   readonly onLeave?: () => void;
 }
 
 export function Submenu({
-  items, anchor, title, blocked, onRun, onEnter, onLeave,
+  items, anchor, title, blocked, onRun, onClose, onEnter, onLeave,
 }: SubmenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(anchor.top);
@@ -60,6 +71,22 @@ export function Submenu({
     const lowest = Math.max(margin, window.innerHeight - height - margin);
     setTop(Math.min(Math.max(anchor.top, highest), lowest));
   }, [anchor.top, items.length]);
+
+  useEffect(() => {
+    if (!onClose) return;
+    // Capture, so the press closes the menu before whatever it landed on reacts — and
+    // still reaches it, which a scrim is exactly what prevents.
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
 
   return createPortal(
     <div
