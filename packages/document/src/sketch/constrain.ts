@@ -198,6 +198,39 @@ export function constraintFromSelection(
   }
 }
 
+/**
+ * Whether the rules already force these two lines parallel.
+ *
+ * Two lines both held HORIZONTAL are parallel and nothing needs to say so; saying it
+ * anyway is an equation the solver counts, and the sketch reports itself
+ * over-constrained for a rule the user never added. Placing a dimension between two
+ * parallel lines used to pin parallelism alongside it without checking, which is how
+ * measuring between two horizontal edges broke a sketch that was fine a moment before.
+ *
+ * Parallelism travels: a is parallel to b and b to c makes a parallel to c, so this
+ * walks the relation rather than looking for one constraint naming both lines.
+ */
+export function alreadyParallel(sketch: Sketch, a: SketchEntityId, b: SketchEntityId): boolean {
+  if (a === b) return true;
+  const direction = (id: SketchEntityId) => sketch.constraints.find(
+    (c) => (c.type === 'horizontal' || c.type === 'vertical') && c.line === id,
+  )?.type;
+  const da = direction(a);
+  if (da && da === direction(b)) return true;
+
+  const reached = new Set([a]);
+  for (const queue = [a]; queue.length > 0;) {
+    const from = queue.pop()!;
+    for (const constraint of sketch.constraints) {
+      if (constraint.type !== 'parallel') continue;
+      for (const [x, y] of [[constraint.a, constraint.b], [constraint.b, constraint.a]] as const) {
+        if (x === from && !reached.has(y)) { reached.add(y); queue.push(y); }
+      }
+    }
+  }
+  return reached.has(b);
+}
+
 /** Apply a constraint to a selection. @returns the reason it could not, or null. */
 export function applyConstraint(
   sketch: Sketch,

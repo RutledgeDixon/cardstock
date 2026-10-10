@@ -215,16 +215,36 @@ describe('drag safety', () => {
     expect(sketch.entity(a)).toMatchObject({ x: 0, y: 0 });
   });
 
-  it('refuses a converged-but-unsolved drag', async () => {
+  it('takes a CONVERGED drag, which is the answer when the pull cannot be granted', async () => {
+    /*
+     * The pointer reaches the solver as two more equations, so a point that cannot go
+     * where the cursor is leaves them unsatisfied and the result converges rather than
+     * solves. That compromise IS the drag — "as close as the rules allow" — and
+     * refusing it was the bug: a point sliding along a line sat still until the pull
+     * grew enough to tip it somewhere else, so it crept and jumped instead of sliding.
+     */
     const { Sketch } = await import('./sketch.js');
     const sketch = new Sketch({ kind: 'origin', plane: 'xy' });
     const a = sketch.addPoint(0, 0);
-    const nearlySolver = {
+    const compromise = {
       async solve() {
-        return { status: 'converged' as const, dof: 2, points: { [a]: { x: 1, y: 1 } }, radii: {}, conflicting: [], redundant: [] };
+        return { status: 'converged' as const, dof: 2, points: { [a]: { x: 1, y: 0 } }, radii: {}, conflicting: [], redundant: [] };
       },
     };
-    await sketch.solve(nearlySolver as never, {}, { point: a, x: 1, y: 1 });
+    await sketch.solve(compromise as never, {}, { point: a, x: 1, y: 1 });
+    expect(sketch.entity(a)).toMatchObject({ x: 1, y: 0 });
+  });
+
+  it('still refuses a drag the solver could not answer at all', async () => {
+    const { Sketch } = await import('./sketch.js');
+    const sketch = new Sketch({ kind: 'origin', plane: 'xy' });
+    const a = sketch.addPoint(0, 0);
+    const broken = {
+      async solve() {
+        return { status: 'failed' as const, dof: 2, points: { [a]: { x: 9, y: 9 } }, radii: {}, conflicting: [], redundant: [] };
+      },
+    };
+    await sketch.solve(broken as never, {}, { point: a, x: 1, y: 1 });
     expect(sketch.entity(a)).toMatchObject({ x: 0, y: 0 });
   });
 });

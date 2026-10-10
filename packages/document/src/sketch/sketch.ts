@@ -400,16 +400,24 @@ export class Sketch {
       ...(drag ? { drag } : {}),
     });
     if (drag) {
-      // A drag may only land somewhere NEAR. The solver, asked to move one point,
-      // sometimes finds a valid configuration a long way off — everything flung
-      // out of view — or "converges" to something that is not a solution at all.
-      // Neither is a drag, and neither is a pull the constraints simply forbid: a point
-      // with nothing left to give makes the pinned system conflicting, the solve fails,
-      // and the sketch must stay exactly as it was. If any point would move further than
-      // the pointer did (with room for the shape to swing), the sketch stays as it is;
-      // the next pointer move tries again from where it was. It is fine to hop to a
-      // nearby valid place; it is never fine to explode.
-      if (result.status !== 'solved' || this.#dragTooFar(drag, result)) {
+      // A drag may only land somewhere NEAR.
+      //
+      // CONVERGED counts. The pointer is handed to the solver as two more equations,
+      // and when the point cannot reach the cursor — anything constrained to a line,
+      // which is most of a real sketch — those equations are not satisfiable and the
+      // answer is the least-squares compromise, which is precisely "as close as the
+      // rules allow". Insisting on an exact solve threw that away and the point sat
+      // still until the pull grew large enough to tip it somewhere else, so a drag
+      // along a line crept and jumped instead of sliding.
+      //
+      // FAILED does not count, and neither does a solution a long way off: asked to
+      // move one point, the solver sometimes finds a valid configuration with the
+      // shape flung out of view, or converges to something that is not a solution at
+      // all. If any point would move further than the pointer did — with room for the
+      // shape to swing — the sketch stays as it was and the next pointer move tries
+      // again from there. It is fine to hop to a nearby valid place; never to explode.
+      const usable = result.status === 'solved' || result.status === 'converged';
+      if (!usable || this.#dragTooFar(drag, result)) {
         this.#lastSolve = { ...result, status: 'solved', points: {}, radii: {}, angles: {} };
         return this.#lastSolve;
       }

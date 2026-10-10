@@ -37,39 +37,29 @@ export class PlaneGcsSolver implements SolverPort {
   }
 
   /**
-   * Solve, and when the caller is dragging, follow the pointer with the least movement
-   * everywhere else.
+   * Solve, and when the caller is dragging, follow the pointer as closely as the
+   * constraints allow.
    *
-   * Two attempts, because neither way of expressing a drag is right on its own:
+   * A drag is TWO MORE EQUATIONS — "this point's x is here, its y is here" — handed to
+   * the solver alongside the sketch's own rules, and nothing else. DogLeg minimises the
+   * squared error of everything at once, so each case falls out of the same mechanism:
+   * a point that can reach the cursor lands on it exactly, a point that can only slide
+   * along a line slides to the nearest place on that line, and a sketch with nothing
+   * left to give does not move at all.
    *
-   * - PINNED. The dragged point becomes a fixed point at the cursor, so the solver has
-   *   to satisfy everything else around it, and DogLeg starting from the sketch's
-   *   current positions moves as little as it can. This is what a drag should feel
-   *   like, and it is what an earlier version could not do — it merely SUGGESTED the
-   *   new position, which the solver was free to undo, so the caller compensated by
-   *   translating everything connected to the point first. The solver then settled on
-   *   the nearest solution to that displaced state, and geometry with nothing to do
-   *   with the drag kept the offset: pull an arc's end, and the far side of the part
-   *   slid sideways.
+   * Two earlier attempts got this wrong in opposite directions, and the second is why
+   * dragging felt broken. SEEDING the point's position was only a suggestion, which the
+   * solver undid whenever putting the point back was the smaller change. PINNING it as
+   * a fixed point was a hard fact, which is a CONTRADICTION the moment the point cannot
+   * reach the cursor — and a cursor is never exactly on the line a point is constrained
+   * to, so that was every frame of such a drag. Each contradiction fell back to the
+   * weak seed, which barely moved, and the point crept and jumped instead of sliding.
    *
-   * - SEEDED. A pin fails whenever the point cannot actually reach the cursor — the
-   *   free end of a horizontal line dragged upwards, or a sketch with no freedom left
-   *   at all — because a fixed point turns "it cannot go there" into a contradiction.
-   *   So that case falls back to offering the cursor as the initial guess and letting
-   *   the constraints pull it back onto what is reachable: the end of that horizontal
-   *   line follows in x and stays put in y, and a finished sketch does not move at all.
-   *
-   * The pin is tried first and kept only if it solved cleanly, which means the drag is
-   * crisp exactly when the freedom to be crisp exists.
+   * Written as ordinary equations there is no contradiction to fall back from: an
+   * equation that cannot be satisfied is simply one the least-squares answer does not
+   * satisfy, which is exactly "as close to the pointer as it can get".
    */
   async solve(request: SolveRequest): Promise<SolveResult> {
-    if (!request.drag) return this.#attempt(request, 'seed');
-    const pinned = await this.#attempt(request, 'pin');
-    if (pinned.status === 'solved' && pinned.conflicting.length === 0) return pinned;
-    return this.#attempt(request, 'seed');
-  }
-
-  async #attempt(request: SolveRequest, mode: 'pin' | 'seed'): Promise<SolveResult> {
     this.gcs.clear_data();
 
     const primitives: unknown[] = [];
@@ -87,15 +77,9 @@ export class PlaneGcsSolver implements SolverPort {
     // moment an entity is rewritten in place — a circle trimmed into an arc, which then
     // references the rim points that were added after it — the order stops holding.
     // Sorting by kind here makes the adapter independent of it.
-    const dragged = request.drag;
     const byKind = [...request.geometry].sort((a, b) =>
       Number(b.type === 'point') - Number(a.type === 'point'));
-    for (const entity of byKind) {
-      const moved = dragged && entity.type === 'point' && entity.id === dragged.point
-        ? { ...entity, x: dragged.x, y: dragged.y, ...(mode === 'pin' ? { fixed: true } : {}) }
-        : entity;
-      primitives.push(...toPrimitives(moved));
-    }
+    for (const entity of byKind) primitives.push(...toPrimitives(entity));
 
     const lineStart = (lineId: string) => {
       const line = request.geometry.find((e) => e.id === lineId);
@@ -109,6 +93,14 @@ export class PlaneGcsSolver implements SolverPort {
     };
     for (const constraint of request.constraints) {
       primitives.push(...toGcsConstraints(constraint, lineStart, isArc, lineEnds, typeOf));
+    }
+    // The drag, as two more equations. Prefixed so the diagnostics filter drops them:
+    // a drag the constraints will not grant is not a conflict the user created.
+    if (request.drag) {
+      primitives.push(
+        { id: `${DRAG}x`, type: 'coordinate_x', p_id: request.drag.point, x: request.drag.x, temporary: true },
+        { id: `${DRAG}y`, type: 'coordinate_y', p_id: request.drag.point, y: request.drag.y, temporary: true },
+      );
     }
     // External circles are fixed in every respect; the centre is a fixed point already,
     // the radius needs pinning here since a circle primitive has no fixed flag.
@@ -173,6 +165,9 @@ export class PlaneGcsSolver implements SolverPort {
     };
   }
 }
+
+/** Marks the temporary equations a drag adds, so they never reach a diagnostic. */
+const DRAG = '__drag.';
 
 /** Some constraints expand into several GCS ones, suffixed `id#n`. */
 const baseId = (id: string): string => id.split('#')[0]!;

@@ -115,35 +115,59 @@ configuration satisfying the rules is equally valid, so "which one" is a questio
 constraints do not answer, and the answer a user expects is: the one nearest where the
 sketch already was.
 
-The first implementation could not express that. It offered the cursor position as the
-dragged point's initial *guess*, and a guess is only a suggestion — the solver would
-undo it whenever putting the point back was the smaller change, so a rigid but
-untethered shape barely followed the pointer. The compensation was to translate the
-point's whole connected component — everything the constraint graph could reach —
-before solving, and that is what made dragging feel unpredictable: the solver then
-settled on the nearest solution to a state in which the entire sketch had already
-moved, so geometry with no relationship to the drag kept the offset. Pull the end of an
-arc and the far side of the part slid sideways with it.
+Two attempts got this wrong in opposite directions before the third worked.
 
-The drag is now expressed as a **pin**: the dragged point becomes a fixed point at the
-cursor, and DogLeg, starting from the sketch's current positions, moves the minimum it
-can around it. That is the whole rule — a free point moves alone, a point tied to a
-line brings the line, a rigid floating sketch translates entire — and none of it is
-special-cased; it falls out of least-squares from where the sketch already was.
+**Seeding** offered the cursor as the dragged point's initial guess. A guess is only a
+suggestion, so the solver undid it whenever putting the point back was the smaller
+change. The compensation was to translate the point's whole connected component before
+solving — and that was worse, because the solver then settled on the nearest solution to
+a state in which the entire sketch had already moved. Geometry with no relationship to
+the drag kept the offset: pull the end of an arc and the far side of the part slid
+sideways.
 
-A pin fails when the point cannot reach the cursor at all: the free end of a horizontal
-line dragged upwards, or a sketch with no freedom left, both turn "it cannot go there"
-into a contradiction. So a failed pin falls back to the old seeded guess **without any
-pre-translation**, which lets the constraints pull the point back onto what is
-reachable — that end tracks in x and stays put in y, and a finished sketch does not move
-at all. Two attempts, each well under a millisecond, and the crisp one is used exactly
-when the freedom for it exists.
+**Pinning** made the dragged point a FIXED point at the cursor. That is a hard fact, and
+it is a contradiction the moment the point cannot reach the cursor — which is every
+frame of dragging anything constrained to a line, because a cursor is never exactly on
+that line. Each contradiction fell back to the weak seed, so the point barely moved,
+then tipped somewhere else once the pull accumulated. A corner riding the origin axis
+crept and jumped instead of sliding, and fifteen frames in twenty moved it not at all.
 
-Two guards remain outside the solver: only points are draggable (never lines, never
-curves), and a solved result in which any point moved more than a few times the
-pointer's own travel is discarded as a jump to another solution branch rather than a
-drag. Whether a point can move is left to the solver rather than read from the DOF
-count, which can be a solve behind.
+**The drag is now two more equations**, `coordinate_x` and `coordinate_y` on the dragged
+point at the cursor, handed to the solver alongside the sketch's own rules. DogLeg
+minimises the squared error of everything at once, so every case falls out of one
+mechanism with no branches: a point that can reach the cursor lands on it exactly, a
+point that can only slide reaches the nearest place on its line, and a sketch with
+nothing left to give does not move. An equation that cannot be satisfied is not a
+contradiction to recover from — it is simply one the least-squares answer does not
+satisfy, which is the definition of "as close as the rules allow".
+
+Two details make it work. The equations are **temporary**, so they take part in the
+solve but not in PlaneGCS's conflict analysis — as plain driving constraints they were
+judged to conflict with the user's own `pointOnLine`, which the solver then resolved
+away, leaving the point stuck and the user's constraint wrongly flagged. And a
+**CONVERGED** result is accepted: for a pull the rules cannot grant, converged is the
+answer, and demanding an exact solve was what threw the compromise away.
+
+Two guards remain outside the solver: only points are draggable, and a result in which
+any point moved more than a few times the pointer's own travel is discarded as a jump to
+another solution branch rather than a drag. Whether a point can move is left to the
+solver rather than read from the DOF count, which can be a solve behind.
+
+## Amendment: a dimension must not state what is already true
+
+Placing a dimension between two parallel lines pinned parallelism alongside it, so the
+measurement would keep meaning something if the value were later driven. It did not
+check whether the rules already said so. Two lines each held HORIZONTAL are parallel
+without being told, and telling them anyway is one more equation the solver counts: the
+sketch reported itself over-constrained for a rule the user never added, and measuring
+between two horizontal edges broke a sketch that was fine a moment before.
+
+`alreadyParallel` answers the question properly before the rule is added. It treats the
+two directional constraints as equivalence classes — every horizontal line is parallel
+to every other — and walks the parallel relation transitively, because a is parallel to
+b and b to c makes a parallel to c. The same reasoning is why peer constraints are built
+as chains rather than every pair: stating a rule more than once is how a sketch ends up
+over-constrained by its own helpers.
 
 ## Amendment: arcs measure themselves, and curves are divisible
 

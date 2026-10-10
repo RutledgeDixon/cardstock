@@ -1,6 +1,6 @@
 import type { FeatureId, PlanePlacement, SketchGeometry, SolverPort, Vec2 } from '@cardstock/types';
 import {
-  ORIGIN_PLANES, type Document, type Sketch, SketchTools, type ToolKind,
+  alreadyParallel, ORIGIN_PLANES, type Document, type Sketch, SketchTools, type ToolKind,
 } from '@cardstock/document';
 import { Vector3 } from 'three';
 import type { TopoRef } from '@cardstock/document';
@@ -224,9 +224,12 @@ export class SketchSession {
       if (!la || !lb) return null;
       if (areParallel(la, lb)) {
         // Parallel lines: their spacing. Parallelism is pinned alongside so the
-        // dimension keeps meaning something if the value is later driven.
-        if (!this.sketch.constraints.some((c) => c.type === 'parallel'
-          && ((c.a === p.id && c.b === q.id) || (c.a === q.id && c.b === p.id)))) {
+        // dimension keeps meaning something if the value is later driven — but only
+        // when the rules do not force it already. Two lines both held horizontal are
+        // parallel without being told, and telling them anyway is an equation the
+        // solver counts: measuring between two horizontal edges reported the sketch
+        // over-constrained for a rule the user never added.
+        if (!alreadyParallel(this.sketch, p.id, q.id)) {
           this.sketch.addConstraint({ type: 'parallel', a: p.id, b: q.id });
         }
         return this.#addDimension({

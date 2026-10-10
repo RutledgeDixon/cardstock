@@ -67,7 +67,7 @@ export {
 } from './sketch/tools.js';
 export { placementForFace, placementForFaceIndex } from './sketch/face-plane.js';
 export {
-  APPLICABLE_CONSTRAINTS, applyConstraint, constraintFromSelection,
+  alreadyParallel, APPLICABLE_CONSTRAINTS, applyConstraint, constraintFromSelection,
   constraintLabel, constraintNeeds,
   type ApplicableConstraint, type ConstrainResult,
 } from './sketch/constrain.js';
