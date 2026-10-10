@@ -1,4 +1,4 @@
-import type { NewSketchConstraint, SketchConstraintType, SketchGeometry } from '@cardstock/types';
+import type { NewSketchConstraint, SketchConstraintType, SketchEntityId, SketchGeometry } from '@cardstock/types';
 import type { Sketch } from './sketch.js';
 
 /**
@@ -39,18 +39,18 @@ const LABELS: Record<ApplicableConstraint, string> = {
 
 /** What each one needs, phrased as the instruction to follow. */
 const NEEDS: Record<ApplicableConstraint, string> = {
-  coincident: 'Select two points',
-  horizontal: 'Select a line, or two points',
-  vertical: 'Select a line, or two points',
-  parallel: 'Select two lines',
+  coincident: 'Select two or more points',
+  horizontal: 'Select one or more lines',
+  vertical: 'Select one or more lines',
+  parallel: 'Select two or more lines',
   perpendicular: 'Select two lines',
   tangent: 'Select a line and a circle, or two circles',
-  equal: 'Select two lines, or two circles',
-  concentric: 'Select two circles',
+  equal: 'Select two or more lines, or two or more circles',
+  concentric: 'Select two or more circles',
   pointOnLine: 'Select a point and a line',
   pointOnCircle: 'Select a point and a circle',
   symmetric: 'Select two points and a line',
-  fix: 'Select a point',
+  fix: 'Select one or more points',
 };
 
 export const constraintLabel = (type: ApplicableConstraint): string => LABELS[type];
@@ -80,15 +80,38 @@ export function constraintFromSelection(
 
   const one = (c: NewSketchConstraint): ConstrainResult => ({ ok: true, constraints: [c] });
 
+  /**
+   * A relation among peers, over any number of them.
+   *
+   * Three lines are equal when the first equals the second and the second equals the
+   * third: a CHAIN, not every pair. Saying it for every pair is the same rule written
+   * more times, and the solver counts each one — so a four-line selection would arrive
+   * six equalities deep and report itself over-constrained.
+   */
+  const chain = (
+    among: readonly SketchGeometry[],
+    make: (a: SketchEntityId, b: SketchEntityId) => NewSketchConstraint,
+  ): ConstrainResult => ({
+    ok: true,
+    constraints: among.slice(1).map((entity, i) => make(among[i]!.id, entity.id)),
+  });
+
+  /** The same one-entity rule applied to each of them. */
+  const each = (
+    over: readonly SketchGeometry[],
+    make: (id: SketchEntityId) => NewSketchConstraint,
+  ): ConstrainResult => ({ ok: true, constraints: over.map((entity) => make(entity.id)) });
+
   switch (type) {
     case 'coincident':
-      if (points.length !== 2) return no();
-      return one({ type: 'coincident', a: points[0]!.id, b: points[1]!.id });
+      if (points.length < 2 || points.length !== entities.length) return no();
+      return chain(points, (a, b) => ({ type: 'coincident', a, b }));
 
     case 'horizontal':
     case 'vertical': {
-      if (lines.length === 1 && entities.length === 1) {
-        return one({ type, line: lines[0]!.id });
+      // Each line stands alone, so any number of them can be laid flat at once.
+      if (lines.length >= 1 && lines.length === entities.length) {
+        return each(lines, (line) => ({ type, line }));
       }
       // Two points with nothing to join them still has a meaning: put them level. The
       // solver expresses that as a construction-free line only if one exists, so this
@@ -97,8 +120,12 @@ export function constraintFromSelection(
     }
 
     case 'parallel':
+      if (lines.length < 2 || lines.length !== entities.length) return no();
+      return chain(lines, (a, b) => ({ type, a, b }));
+
     case 'perpendicular':
-      if (lines.length !== 2) return no();
+      // Pairwise by nature: three lines cannot all be at right angles in a plane.
+      if (lines.length !== 2 || entities.length !== 2) return no();
       return one({ type, a: lines[0]!.id, b: lines[1]!.id });
 
     case 'tangent':
@@ -115,13 +142,19 @@ export function constraintFromSelection(
       return one({ type, a: entities[0]!.id, b: entities[1]!.id });
 
     case 'equal':
-      if (lines.length === 2) return one({ type, a: lines[0]!.id, b: lines[1]!.id });
-      if (round.length === 2) return one({ type, a: round[0]!.id, b: round[1]!.id });
+      // All lines, or all circles and arcs — never a mix, because a length and a
+      // radius are not the same quantity and the solver has a different rule for each.
+      if (lines.length >= 2 && lines.length === entities.length) {
+        return chain(lines, (a, b) => ({ type, a, b }));
+      }
+      if (round.length >= 2 && round.length === entities.length) {
+        return chain(round, (a, b) => ({ type, a, b }));
+      }
       return no();
 
     case 'concentric':
-      if (round.length !== 2) return no();
-      return one({ type, a: round[0]!.id, b: round[1]!.id });
+      if (round.length < 2 || round.length !== entities.length) return no();
+      return chain(round, (a, b) => ({ type, a, b }));
 
     case 'pointOnLine': {
       if (points.length !== 1 || lines.length !== 1) return no();
@@ -151,16 +184,15 @@ export function constraintFromSelection(
       });
 
     case 'fix': {
-      if (points.length !== 1 || entities.length !== 1) return no();
-      const point = points[0]!;
-      if (point.type !== 'point') return no();
-      // Pinned where it already is: a fix should not move anything, only stop it moving.
+      if (points.length < 1 || points.length !== entities.length) return no();
+      // Pinned where they already are: a fix should not move anything, only stop it
+      // moving. Two constraints per point, because pinning is lockX and lockY together.
       return {
         ok: true,
-        constraints: [
-          { type: 'lockX', point: point.id, value: point.x },
-          { type: 'lockY', point: point.id, value: point.y },
-        ],
+        constraints: points.flatMap((point) => (point.type === 'point' ? [
+          { type: 'lockX' as const, point: point.id, value: point.x },
+          { type: 'lockY' as const, point: point.id, value: point.y },
+        ] : [])),
       };
     }
   }

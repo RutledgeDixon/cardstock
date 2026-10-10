@@ -36,7 +36,7 @@ describe('constraints from a selection', () => {
   it('makes two lines parallel, and refuses one', () => {
     const { sketch, ids } = square();
     expect(applyConstraint(sketch, 'parallel', [ids.bottom!, ids.top!])).toBeNull();
-    expect(applyConstraint(sketch, 'parallel', [ids.bottom!])).toBe('Select two lines');
+    expect(applyConstraint(sketch, 'parallel', [ids.bottom!])).toBe('Select two or more lines');
   });
 
   it('fixes a point where it already is, not at the origin', () => {
@@ -61,7 +61,7 @@ describe('constraints from a selection', () => {
     expect(applyConstraint(sketch, 'equal', [ids.bottom!, ids.top!])).toBeNull();
     expect(applyConstraint(sketch, 'equal', [ids.circle!, ids.circle2!])).toBeNull();
     expect(applyConstraint(sketch, 'equal', [ids.bottom!, ids.circle!]))
-      .toBe('Select two lines, or two circles');
+      .toBe('Select two or more lines, or two or more circles');
   });
 
   it('needs two points and a line to be symmetric', () => {
@@ -87,7 +87,7 @@ describe('constraints from a selection', () => {
   it('does not accept a line for coincident', () => {
     const { sketch, ids } = square();
     expect(applyConstraint(sketch, 'coincident', [ids.bottom!, ids.top!]))
-      .toBe('Select two points');
+      .toBe('Select two or more points');
     expect(applyConstraint(sketch, 'coincident', [ids.b!, ids.d!])).toBeNull();
   });
 });
@@ -134,5 +134,83 @@ describe('a point on a circle', () => {
     const a = sketch.addPoint(-20, 10), b = sketch.addPoint(20, 10);
     const line = sketch.addLine(a, b);
     expect(constraintFromSelection(sketch, 'tangent', [line, ring])).toMatchObject({ ok: true });
+  });
+});
+
+describe('more than two of the same thing', () => {
+  /**
+   * A relation among peers holds over any number of them, and the user should not have
+   * to apply it a pair at a time. It is expressed as a CHAIN — first to second, second
+   * to third — because every pair says the same thing more times, and the solver counts
+   * each one: four lines would arrive six equalities deep and report themselves
+   * over-constrained.
+   */
+  const lines = (n: number) => {
+    const sketch = new Sketch({ kind: 'origin', plane: 'xy' });
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = sketch.addPoint(0, i * 10), b = sketch.addPoint(10 + i, i * 10);
+      ids.push(sketch.addLine(a, b));
+    }
+    return { sketch, ids };
+  };
+
+  it('makes four lines equal with three constraints, not six', () => {
+    const { sketch, ids } = lines(4);
+    const result = constraintFromSelection(sketch, 'equal', ids);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.constraints).toHaveLength(3);
+    expect(result.constraints).toEqual([
+      { type: 'equal', a: ids[0], b: ids[1] },
+      { type: 'equal', a: ids[1], b: ids[2] },
+      { type: 'equal', a: ids[2], b: ids[3] },
+    ]);
+  });
+
+  it('chains parallel and concentric the same way', () => {
+    const { sketch, ids } = lines(3);
+    expect(constraintFromSelection(sketch, 'parallel', ids)).toMatchObject({ ok: true });
+    const circles = new Sketch({ kind: 'origin', plane: 'xy' });
+    const rings = [5, 10, 15].map((r) => circles.addCircle(circles.addPoint(0, 0), r));
+    const result = constraintFromSelection(circles, 'concentric', rings);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.constraints).toHaveLength(2);
+  });
+
+  it('lays several lines flat at once, one rule each', () => {
+    const { sketch, ids } = lines(3);
+    const result = constraintFromSelection(sketch, 'horizontal', ids);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.constraints).toHaveLength(3);
+      expect(result.constraints.every((c) => c.type === 'horizontal')).toBe(true);
+    }
+  });
+
+  it('pins several points at once', () => {
+    const sketch = new Sketch({ kind: 'origin', plane: 'xy' });
+    const pts = [sketch.addPoint(1, 2), sketch.addPoint(3, 4)];
+    const result = constraintFromSelection(sketch, 'fix', pts);
+    expect(result.ok).toBe(true);
+    // lockX and lockY for each, at where it already is.
+    if (result.ok) expect(result.constraints).toHaveLength(4);
+  });
+
+  it('still refuses a mix of kinds', () => {
+    const sketch = new Sketch({ kind: 'origin', plane: 'xy' });
+    const a = sketch.addPoint(0, 0), b = sketch.addPoint(10, 0);
+    const line = sketch.addLine(a, b);
+    const ring = sketch.addCircle(sketch.addPoint(40, 0), 5);
+    // A length and a radius are not the same quantity.
+    expect(constraintFromSelection(sketch, 'equal', [line, ring])).toMatchObject({ ok: false });
+    // And a stray point in the selection is not a line.
+    expect(constraintFromSelection(sketch, 'parallel', [line, a])).toMatchObject({ ok: false });
+  });
+
+  it('keeps perpendicular pairwise, which is all a plane allows', () => {
+    const { sketch, ids } = lines(3);
+    expect(constraintFromSelection(sketch, 'perpendicular', ids)).toMatchObject({ ok: false });
+    expect(constraintFromSelection(sketch, 'perpendicular', ids.slice(0, 2))).toMatchObject({ ok: true });
   });
 });
