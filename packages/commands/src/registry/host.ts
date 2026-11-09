@@ -66,6 +66,10 @@ export interface CommandHost {
   /** Leave sketch mode, rebuilding whatever the sketch feeds. */
   finishSketch(): Promise<void>;
   setSketchTool(tool: SketchToolKind): void;
+  /** Why the selected curve cannot be split, or null when it can. */
+  sketchSplitBlocker(): string | null;
+  /** Cut the selected curve at the points on it. */
+  splitSketchSelection(): void;
   /** Extrude the sketch that was just finished. */
   extrudeSketch(): Promise<FeatureId | null>;
 

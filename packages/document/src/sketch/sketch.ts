@@ -286,9 +286,71 @@ export class Sketch {
     }
     const remaining = pieces.filter((_, i) => i !== cut);
     if (remaining.length === 0) return this.remove(id);
+    this.#becomePieces(id, remaining);
+    return true;
+  }
 
-    // The curve becomes its first surviving piece; any others are new entities. A
-    // circle becomes an arc, which is what a trimmed circle is.
+  /**
+   * Cut a curve at the points on it, keeping every piece.
+   *
+   * The same division trimming uses, with nothing thrown away: a circle with two points
+   * on it becomes two arcs, each its own entity that can be dimensioned, constrained or
+   * trimmed on its own. A circle with ONE point on it becomes a single arc all the way
+   * round from that point — still one curve, but one with ends, which is what lets it
+   * be trimmed afterwards.
+   *
+   * Points landing on a curve do not split it by themselves. A sketch is full of
+   * incidental touches, and silently turning one curve into three because a line
+   * happened to cross it would be the model rewriting itself behind the user.
+   */
+  split(id: SketchEntityId): boolean {
+    const curve = this.#geometry.get(id);
+    if (!curve || curve.type === 'point') return false;
+    const pieces = this.splitPieces(id);
+    if (pieces.length === 0) return false;
+    this.#becomePieces(id, pieces);
+    return true;
+  }
+
+  /**
+   * The pieces `split` would make, or none when there is nothing to cut.
+   *
+   * Public so the UI can offer splitting only where it would do something, rather than
+   * offering it everywhere and doing nothing on most curves.
+   */
+  splitPieces(id: SketchEntityId): CurvePiece[] {
+    const curve = this.#geometry.get(id);
+    if (!curve || curve.type === 'point') return [];
+    const pieces = curvePieces(this.geometry, curve);
+    if (pieces.length > 1) return pieces;
+
+    // One piece back from a CIRCLE means fewer than two points sit on its rim — but one
+    // point is still a place to cut, and the cut turns it into an arc with ends.
+    if (curve.type !== 'circle') return [];
+    const centre = this.#pointAt(curve.centre);
+    if (!centre) return [];
+    const on = this.geometry.find((e) => e.type === 'point'
+      && Math.abs(Math.hypot(e.x - centre.x, e.y - centre.y) - curve.radius) <= 1e-6);
+    if (!on || on.type !== 'point') return [];
+    const angle = Math.atan2(on.y - centre.y, on.x - centre.x);
+    return [{
+      from: { x: on.x, y: on.y }, to: { x: on.x, y: on.y },
+      fromId: on.id, toId: on.id,
+      angles: { start: angle, end: angle + Math.PI * 2 },
+    }];
+  }
+
+  /**
+   * Rewrite a curve as the given pieces: the first keeps its identity, the rest are new.
+   *
+   * Keeping the id is what carries the dimensions already placed on it — a radius on a
+   * circle goes on measuring the arc it became, because the solver routes a radius by
+   * what an entity IS. The sweep is the exception and is dropped: a circle never had
+   * one, and an arc's old sweep measured something that no longer exists.
+   */
+  #becomePieces(id: SketchEntityId, pieces: readonly CurvePiece[]): void {
+    const curve = this.#geometry.get(id);
+    if (!curve || curve.type === 'point') return;
     const shared = {
       ...(curve.construction ? { construction: true } : {}),
       ...(curve.type === 'line' && curve.owner ? { owner: curve.owner } : {}),
@@ -298,14 +360,15 @@ export class Sketch {
       to: piece.toId ?? this.addPoint(piece.to.x, piece.to.y),
     });
 
-    const [kept, ...extras] = remaining;
-    const ends = endsOf(kept!);
+    const [kept, ...extras] = pieces;
+    if (!kept) return;
+    const ends = endsOf(kept);
     this.#geometry.set(id, curve.type === 'line'
       ? { id, type: 'line', p1: ends.from, p2: ends.to, ...shared }
       : {
           id, type: 'arc', centre: curve.centre, radius: curve.radius,
           start: ends.from, end: ends.to,
-          startAngle: kept!.angles!.start, endAngle: kept!.angles!.end, ...shared,
+          startAngle: kept.angles!.start, endAngle: kept.angles!.end, ...shared,
         });
 
     for (const piece of extras) {
@@ -324,7 +387,6 @@ export class Sketch {
     for (const constraint of [...this.#constraints.values()]) {
       if (constraint.type === 'sweep' && constraint.entity === id) this.#constraints.delete(constraint.id);
     }
-    return true;
   }
 
   #pointAt(id: SketchEntityId): Vec2 | null {

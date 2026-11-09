@@ -130,3 +130,64 @@ describe('the trim tool', () => {
     expect(kinds()).toContain('circle');
   });
 });
+
+describe('splitting a curve at the points on it', () => {
+  /**
+   * The division trimming uses, with nothing thrown away. Offered only where it would
+   * do something: points landing on a curve must not split it by themselves, or a
+   * sketch full of incidental touches would rewrite itself behind the user.
+   */
+  it('turns a circle with two points on it into two arcs', () => {
+    const { circle } = circleWithPointsOn([0, Math.PI]);
+    expect(sketch.splitPieces(circle)).toHaveLength(2);
+    expect(sketch.split(circle)).toBe(true);
+    expect(arcs()).toHaveLength(2);
+    expect(sketch.geometry.some((e) => e.type === 'circle')).toBe(false);
+    // One of them is still the original, so its dimensions carried over.
+    expect(sketch.entity(circle)?.type).toBe('arc');
+  });
+
+  it('turns a circle with ONE point on it into a single arc all the way round', () => {
+    // Still one curve, but one with ends — which is what lets it be trimmed next.
+    const { circle } = circleWithPointsOn([Math.PI / 3]);
+    expect(sketch.splitPieces(circle)).toHaveLength(1);
+    expect(sketch.split(circle)).toBe(true);
+    const made = sketch.entity(circle);
+    if (made?.type !== 'arc') throw new Error('not an arc');
+    expect(made.endAngle - made.startAngle).toBeCloseTo(Math.PI * 2, 9);
+    expect(made.start).toBe(made.end);
+  });
+
+  it('keeps a radius dimension and drops a stale sweep', () => {
+    const { circle } = circleWithPointsOn([0, Math.PI]);
+    const radius = sketch.addConstraint({ type: 'radius', entity: circle, value: 10 });
+    sketch.split(circle);
+    expect(sketch.constraints.find((c) => c.id === radius)).toMatchObject({ type: 'radius', value: 10 });
+    expect(sketch.constraints.filter((c) => c.type === 'sweep')).toHaveLength(0);
+  });
+
+  it('splits an arc at a point part-way along it', () => {
+    const centre = sketch.addPoint(0, 0);
+    const start = sketch.addPoint(10, 0), end = sketch.addPoint(-10, 0);
+    sketch.addPoint(0, 10); // on the rim, half way round
+    const arc = sketch.addArc(centre, 10, start, end, 0, Math.PI);
+    expect(sketch.splitPieces(arc)).toHaveLength(2);
+    sketch.split(arc);
+    expect(arcs()).toHaveLength(2);
+  });
+
+  it('offers nothing when no point sits on the curve', () => {
+    const centre = sketch.addPoint(0, 0);
+    const circle = sketch.addCircle(centre, 10);
+    sketch.addPoint(40, 40); // nowhere near the rim
+    expect(sketch.splitPieces(circle)).toEqual([]);
+    expect(sketch.split(circle)).toBe(false);
+    expect(sketch.entity(circle)?.type).toBe('circle');
+  });
+
+  it('offers nothing for a line, whose ends already divide it', () => {
+    const a = sketch.addPoint(0, 0), b = sketch.addPoint(40, 0);
+    const line = sketch.addLine(a, b);
+    expect(sketch.splitPieces(line)).toEqual([]);
+  });
+});

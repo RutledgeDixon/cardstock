@@ -169,6 +169,17 @@ b { color: var(--accent); font-weight: 600; }
 /* ---------------------------------------------------------------- radial menu */
 .radial-scrim { position: fixed; inset: 0; z-index: 20; }
 .radial { position: absolute; width: 0; height: 0; }
+.radial-centre {
+  position: absolute; top: 0; left: 0; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  width: 78px; height: 78px; justify-content: center;
+  border-radius: 50%; background: #212731f2; border: 1px solid var(--panel-edge);
+  color: var(--ink);
+}
+.radial-centre:hover { background: #2f3a4a; border-color: #4f77b8; }
+.radial-centre-icon { font-size: 19px; line-height: 1; }
+.radial-centre-label { font-size: 10px; }
+
 .radial-context {
   position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
   color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .1em;

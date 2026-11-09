@@ -160,6 +160,33 @@ export class SketchSession {
     return { placed, reason: null };
   }
 
+  /**
+   * Why the selected curve cannot be split, or null when it can.
+   *
+   * Offered only where it would do something: a curve with nothing sitting on it has
+   * no place to be cut, and a line's ends already divide it.
+   */
+  splitBlocker(): string | null {
+    const ids = [...this.selected];
+    if (ids.length !== 1) return 'Select one circle or arc';
+    const only = this.sketch.entity(ids[0]!);
+    if (only?.type !== 'circle' && only?.type !== 'arc') return 'Select one circle or arc';
+    return this.sketch.splitPieces(only.id).length > 0
+      ? null : 'Nothing sits on that curve to cut it at';
+  }
+
+  /** Cut the selected curve at the points on it. @returns the reason it could not. */
+  splitSelection(): string | null {
+    const reason = this.splitBlocker();
+    if (reason) return reason;
+    const id = [...this.selected][0]!;
+    this.sketch.split(id);
+    this.selected.clear();
+    this.view.setSelection(this.selected);
+    this.#afterEdit();
+    return null;
+  }
+
   /** Why the selection cannot be dimensioned, or null when it can. */
   dimensionBlocker(): string | null {
     return dimensionBlockerFor(this.sketch, this.selected);

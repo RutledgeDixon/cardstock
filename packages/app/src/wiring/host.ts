@@ -59,6 +59,8 @@ export interface HostDeps {
   sketchDimensionBlocker: () => string | null;
   addSketchSweep: () => string | null;
   sketchSweepBlocker: () => string | null;
+  splitSketchSelection: () => void;
+  sketchSplitBlocker: () => string | null;
   finishSketch: () => Promise<void>;
   setSketchTool: (tool: SketchToolKind) => void;
   sketching: () => boolean;
@@ -454,6 +456,8 @@ export function createHost(deps: HostDeps): CommandHost {
     sketchDimensionBlocker: () => deps.sketchDimensionBlocker(),
     addSketchSweep: () => deps.addSketchSweep(),
     sketchSweepBlocker: () => deps.sketchSweepBlocker(),
+    splitSketchSelection: () => deps.splitSketchSelection(),
+    sketchSplitBlocker: () => deps.sketchSplitBlocker(),
     openPalette: () => deps.openPalette(),
     openAbout: () => deps.openAbout(),
     openKeys: () => deps.openKeys(),

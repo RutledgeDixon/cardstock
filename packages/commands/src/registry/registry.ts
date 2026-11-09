@@ -120,6 +120,16 @@ export class CommandRegistry {
       }));
   }
 
+  /** One command, resolved against the current state, or undefined if unknown. */
+  resolve(id: string, state: CommandState): ResolvedCommand | undefined {
+    const command = this.#commands.get(id);
+    if (!command) return undefined;
+    return {
+      command, enabled: command.enabled(state),
+      ...(command.active ? { active: command.active(state) } : {}),
+    };
+  }
+
   /** True when this command opens a flyout rather than doing something itself. */
   isGroup(id: string): boolean {
     return (this.#commands.get(id)?.children?.length ?? 0) > 0;

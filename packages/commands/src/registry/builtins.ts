@@ -315,6 +315,17 @@ export function createBuiltinCommands(host: CommandHost): Command[] {
       run: () => { host.applySketchConstraint('pointOnCircle'); },
     },
     {
+      id: 'sketch.split',
+      title: 'Split',
+      hint: 'Cut this curve at the points sitting on it, into separate arcs',
+      icon: '◠',
+      contexts: ['sketch'],
+      // No sector: it lives in the hole in the middle of the ring, offered only when
+      // the curve under the cursor has something to be cut at.
+      enabled: (s) => (s.sketching ? (host.sketchSplitBlocker() ?? true) : 'Open a sketch first'),
+      run: () => { host.splitSketchSelection(); },
+    },
+    {
       id: 'constrain.symmetric',
       title: 'Symmetric',
       hint: 'Mirror two points about a line',

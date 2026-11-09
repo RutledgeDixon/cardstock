@@ -34,6 +34,15 @@ export interface RadialMenuProps {
   items?: readonly ResolvedCommand[];
   /** Read out for assistive tech in place of the context name. */
   label?: string;
+  /**
+   * One action for the hole in the middle, when there is one worth offering.
+   *
+   * The centre is otherwise just a label naming what was right-clicked, and it is the
+   * shortest journey from the cursor — so it is where an action about the WHOLE of what
+   * was clicked belongs, rather than taking a sector away from the ring. Absent, the
+   * hole stays exactly as it was.
+   */
+  centre?: ResolvedCommand | null;
   onRun: (id: string) => void;
   onClose: () => void;
 }
@@ -77,7 +86,9 @@ function wedgePath(sector: number): string {
   ].join(' ');
 }
 
-export function RadialMenu({ registry, state, context, at, items, label, onRun, onClose }: RadialMenuProps) {
+export function RadialMenu({
+  registry, state, context, at, items, label, centre, onRun, onClose,
+}: RadialMenuProps) {
   const [flyout, setFlyout] = useState<{
     items: readonly ResolvedCommand[]; title: string; at: { x: number; y: number };
   } | null>(null);
@@ -165,8 +176,22 @@ export function RadialMenu({ registry, state, context, at, items, label, onRun, 
           })}
         </svg>
 
-        {/* The hole in the middle names what was right-clicked. */}
-        <div className="radial-context">{context}</div>
+        {/* The hole in the middle: an action when one applies, otherwise the name of
+            what was right-clicked. */}
+        {centre && centre.enabled === true ? (
+          <button
+            type="button"
+            className="radial-centre"
+            data-command={centre.command.id}
+            title={centre.command.hint ?? centre.command.title}
+            onClick={() => { onRun(centre.command.id); onClose(); }}
+          >
+            <span className="radial-centre-icon" aria-hidden="true">{centre.command.icon}</span>
+            <span className="radial-centre-label">{centre.command.title}</span>
+          </button>
+        ) : (
+          <div className="radial-context">{context}</div>
+        )}
       </div>
 
       {flyout && (

@@ -716,6 +716,16 @@ export function App() {
       },
       sketchSweepBlocker: () => (sessionRef.current ? sessionRef.current.sweepBlocker() : 'Open a sketch first'),
 
+      sketchSplitBlocker: () => (sessionRef.current ? sessionRef.current.splitBlocker() : 'Open a sketch first'),
+      splitSketchSelection: () => {
+        const session = sessionRef.current;
+        if (!session) return;
+        const reason = session.splitSelection();
+        if (reason) { showNotice(reason, 'error'); return; }
+        syncSketch();
+        rebuildNow();
+      },
+
       sketchConstraintBlocker: (type) => {
         const session = sessionRef.current;
         if (!session) return 'Open a sketch first';
@@ -1389,6 +1399,9 @@ export function App() {
           {...(radial.constrain ? {
             items: registry.childrenOf('sketch.constrain', state).filter((r) => r.enabled === true),
             label: 'Constraints for the selection',
+            // The hole in the middle offers Split, but only on a curve that has
+            // somewhere to be cut. Everywhere else it stays the plain label it was.
+            centre: registry.resolve('sketch.split', state) ?? null,
           } : {})}
           onRun={(id) => {
             run(id);
