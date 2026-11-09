@@ -224,11 +224,14 @@ export function App() {
   const [recents, setRecents] = useState<RecentEntry[]>([]);
   const openRecentRef = useRef<(entry: RecentEntry) => Promise<void>>(async () => {});
   /**
-   * The feature tree's context menu: a plain flyout, not the radial.
+   * The feature tree's menu: a flyout from the side of the tree, not the radial.
    *
    * The radial is for things in 3D space, where there is room in every direction. A row
    * in the top-left corner has room in one direction, and a ring centred there was cut
-   * off by the top and left edges of the page.
+   * off by the top and left edges of the page. It hangs off the ROW's edge, the way the
+   * toolbar's groups hang off theirs, rather than appearing wherever the pointer was —
+   * that is the style of right-clicking something in the viewport, and a list in a box
+   * is not that.
    */
   const [treeMenuAt, setTreeMenuAt] = useState<{ top: number; left: number } | null>(null);
   /** Where the sketch bar's constraint flyout sits, or null when closed. */
@@ -1265,7 +1268,7 @@ export function App() {
                 c.viewer.selection.click({ bodyId: body as never, kind: 'body', index: 0 });
               }
             }}
-            onContextMenu={(id, at) => { setFocused(id); setTreeMenuAt({ top: at.y, left: at.x }); }}
+            onContextMenu={(id, at) => { setFocused(id); setTreeMenuAt(at); }}
             onReorder={(id, toIndex) => {
               const result = doc.moveFeature(id, toIndex);
               if (!result.ok) showNotice(result.reason ?? 'Cannot move there', 'error');
