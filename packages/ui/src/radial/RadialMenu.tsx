@@ -61,8 +61,19 @@ const point = (radius: number, angle: number) => ({
   y: -radius * Math.cos(angle),
 });
 
+/** How much each of a wedge's four corners is rounded off, in SVG units. */
+const CORNER = 7;
+
 /**
- * One wedge of the ring: an arc out at the rim, back along the inner edge.
+ * One wedge of the ring: an arc out at the rim, back along the inner edge, with its
+ * four corners rounded.
+ *
+ * Same shape, softer corners. Each corner is cut back along both of the edges that meet
+ * there and bridged with a quadratic through where the corner used to be — so the arcs
+ * stay arcs at the radii they always had, and only the last few units before each
+ * corner change. The inner corners are cut back by a bigger ANGLE than the outer ones
+ * for the same distance, since the same arc length is more of a turn on a smaller
+ * radius.
  *
  * A 45-degree span never needs the large-arc flag; the sweep flags are 1 outbound and 0
  * back, which is what traces the band rather than a bow tie.
@@ -72,16 +83,31 @@ function wedgePath(sector: number): string {
   const from = centre - SPAN / 2 + GAP;
   const to = centre + SPAN / 2 - GAP;
 
-  const outerFrom = point(OUTER, from);
-  const outerTo = point(OUTER, to);
-  const innerTo = point(INNER, to);
-  const innerFrom = point(INNER, from);
+  // Keep the rounding smaller than the edges it has to fit between.
+  const band = (OUTER - INNER) / 2;
+  const r = Math.min(CORNER, band, ((to - from) * INNER) / 2);
+  const outerStep = r / OUTER;
+  const innerStep = r / INNER;
+
+  const p = (radius: number, angle: number) => {
+    const at = point(radius, angle);
+    return `${at.x.toFixed(2)} ${at.y.toFixed(2)}`;
+  };
 
   return [
-    `M ${outerFrom.x.toFixed(2)} ${outerFrom.y.toFixed(2)}`,
-    `A ${OUTER} ${OUTER} 0 0 1 ${outerTo.x.toFixed(2)} ${outerTo.y.toFixed(2)}`,
-    `L ${innerTo.x.toFixed(2)} ${innerTo.y.toFixed(2)}`,
-    `A ${INNER} ${INNER} 0 0 0 ${innerFrom.x.toFixed(2)} ${innerFrom.y.toFixed(2)}`,
+    // Rim, from one rounded corner to the other.
+    `M ${p(OUTER, from + outerStep)}`,
+    `A ${OUTER} ${OUTER} 0 0 1 ${p(OUTER, to - outerStep)}`,
+    `Q ${p(OUTER, to)} ${p(OUTER - r, to)}`,
+    // Down the trailing edge.
+    `L ${p(INNER + r, to)}`,
+    `Q ${p(INNER, to)} ${p(INNER, to - innerStep)}`,
+    // Back along the inner edge.
+    `A ${INNER} ${INNER} 0 0 0 ${p(INNER, from + innerStep)}`,
+    `Q ${p(INNER, from)} ${p(INNER + r, from)}`,
+    // Up the leading edge to where it began.
+    `L ${p(OUTER - r, from)}`,
+    `Q ${p(OUTER, from)} ${p(OUTER, from + outerStep)}`,
     'Z',
   ].join(' ');
 }

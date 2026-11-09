@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { ResolvedCommand } from '@cardstock/commands';
 
@@ -46,15 +46,22 @@ export interface SubmenuProps {
    * thing you were reaching for needed a second one.
    */
   readonly onClose?: () => void;
+  /**
+   * A region that does not count as "outside".
+   *
+   * The thing that OPENED the menu is not somewhere else: pressing it must not be read
+   * as a press elsewhere, or opening a toolbar group by hovering it and then clicking
+   * it — the obvious thing to do with a button — shut the menu again.
+   */
+  readonly within?: { readonly current: HTMLElement | null };
   readonly onEnter?: () => void;
   readonly onLeave?: () => void;
 }
 
 export function Submenu({
-  items, anchor, title, blocked, onRun, onClose, onEnter, onLeave,
+  items, anchor, title, blocked, onRun, onClose, within, onEnter, onLeave,
 }: SubmenuProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(anchor.top);
 
   /**
    * Keep the flyout on screen.
@@ -63,13 +70,19 @@ export function Submenu({
    * opened a menu that ran off the bottom of the window, with the last item unreachable.
    * Measured after layout rather than estimated from the item count, because the items
    * wrap.
+   *
+   * The correction is written straight to the element rather than kept in state. Through
+   * state it cost a SECOND render and a second layout before the menu could be painted
+   * at all — every open, twice the work, and on a slow engine the menu appeared at the
+   * uncorrected position first and then jumped. A layout effect already runs before
+   * paint, so setting the style here lands in the same frame.
    */
   useLayoutEffect(() => {
-    const height = ref.current?.offsetHeight ?? 0;
+    const element = ref.current;
+    if (!element) return;
     const margin = 8;
-    const highest = margin;
-    const lowest = Math.max(margin, window.innerHeight - height - margin);
-    setTop(Math.min(Math.max(anchor.top, highest), lowest));
+    const lowest = Math.max(margin, window.innerHeight - element.offsetHeight - margin);
+    element.style.top = `${Math.min(Math.max(anchor.top, margin), lowest)}px`;
   }, [anchor.top, items.length]);
 
   useEffect(() => {
@@ -77,7 +90,10 @@ export function Submenu({
     // Capture, so the press closes the menu before whatever it landed on reacts — and
     // still reaches it, which a scrim is exactly what prevents.
     const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      const target = e.target as Node;
+      if (ref.current?.contains(target)) return;
+      if (within?.current?.contains(target)) return;
+      onClose();
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('pointerdown', onDown, true);
@@ -86,14 +102,14 @@ export function Submenu({
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [onClose, within]);
 
   return createPortal(
     <div
       ref={ref}
       className="submenu"
       style={{
-        top,
+        top: anchor.top,
         ...(anchor.left !== undefined ? { left: anchor.left } : {}),
         ...(anchor.right !== undefined ? { right: anchor.right } : {}),
       }}

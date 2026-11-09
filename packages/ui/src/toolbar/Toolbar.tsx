@@ -36,17 +36,20 @@ export function Toolbar({
   const hold = (id: string | null, anchor?: HTMLElement | null) => {
     window.clearTimeout(closeTimer.current);
     if (id === null) { setOpenGroup(null); return; }
-    setOpenGroup((current) => {
-      if (current?.id === id) return current; // already placed; leave it exactly where it is
-      const rect = anchor?.getBoundingClientRect();
-      return {
-        id,
-        top: rect?.top ?? 0,
-        // Butt it right against the panel: a gap the pointer must cross is a gap it can
-        // leave through.
-        right: window.innerWidth - (rect?.left ?? 0),
-      };
-    });
+    // Measured in the EVENT, not inside the state updater. An updater runs during
+    // React's render phase, and a getBoundingClientRect there forces the browser to
+    // lay the page out in the middle of rendering it — the one place a measurement
+    // costs the most. React may also call an updater more than once, which made the
+    // page lay out more than once for a menu that had not opened yet.
+    const rect = anchor?.getBoundingClientRect();
+    const top = rect?.top ?? 0;
+    // Butt it right against the panel: a gap the pointer must cross is a gap it can
+    // leave through.
+    const right = window.innerWidth - (rect?.left ?? 0);
+    setOpenGroup((current) => (
+      // Already placed: leave it exactly where it is.
+      current?.id === id ? current : { id, top, right }
+    ));
   };
   // A grace period, so a diagonal move toward the flyout does not close it en route.
   const release = () => {
@@ -91,7 +94,12 @@ export function Toolbar({
               aria-expanded={isGroup ? open : undefined}
               data-command={command.id}
               onClick={(e) => {
-                if (isGroup) hold(open ? null : command.id, e.currentTarget.parentElement);
+                // A click OPENS a group; it never closes one. Hovering already opened
+                // it, so toggling meant the click that felt like "open this" shut it
+                // instead — click, gone, click, back — which reads as a menu that
+                // cannot keep up. It closes by leaving it, by Escape, or by pressing
+                // something else.
+                if (isGroup) hold(command.id, e.currentTarget.parentElement);
                 else onRun(command.id);
               }}
             >
@@ -107,6 +115,7 @@ export function Toolbar({
                 {...(enabled !== true ? { blocked: String(enabled) } : {})}
                 onRun={(id) => { onRun(id); setOpenGroup(null); }}
                 onClose={() => setOpenGroup(null)}
+                within={panelRef}
                 onEnter={() => hold(command.id)}
                 onLeave={release}
               />
