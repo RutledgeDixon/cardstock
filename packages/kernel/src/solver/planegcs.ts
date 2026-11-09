@@ -97,10 +97,38 @@ export class PlaneGcsSolver implements SolverPort {
     // The drag, as two more equations. Prefixed so the diagnostics filter drops them:
     // a drag the constraints will not grant is not a conflict the user created.
     if (request.drag) {
+      const dragged = request.drag;
       primitives.push(
-        { id: `${DRAG}x`, type: 'coordinate_x', p_id: request.drag.point, x: request.drag.x, temporary: true },
-        { id: `${DRAG}y`, type: 'coordinate_y', p_id: request.drag.point, y: request.drag.y, temporary: true },
+        { id: `${DRAG}x`, type: 'coordinate_x', p_id: dragged.point, x: dragged.x, temporary: true },
+        { id: `${DRAG}y`, type: 'coordinate_y', p_id: dragged.point, y: dragged.y, temporary: true },
       );
+      /*
+       * And a faint "stay where you are" on everything else.
+       *
+       * Least squares minimises the residuals of the EQUATIONS, which are a mixture of
+       * millimetres and radians, not the distance anything actually travels. So the
+       * cheapest way to satisfy a pull was often to smear it across every free
+       * parameter at once: dragging one end of a free arc slid its centre 10mm, grew
+       * its radius and opened its sweep, all at the same time, when the user had asked
+       * for none of those.
+       *
+       * Pinning each other point at its CURRENT position, weakly, puts the cost back
+       * in millimetres: a solution that moves something far now costs more than one
+       * that does not. The weight is small, so a real constraint still overrules it and
+       * the pointer still wins — it only decides between answers the rules rate
+       * equally, which is exactly the question least squares had no opinion about.
+       */
+      const centres = new Set(request.geometry.flatMap(
+        (e) => (e.type === 'circle' || e.type === 'arc' ? [e.centre] : []),
+      ));
+      for (const entity of request.geometry) {
+        if (entity.type !== 'point' || entity.fixed) continue;
+        if (entity.id === dragged.point || !centres.has(entity.id)) continue;
+        primitives.push(
+          { id: `${HOLD}${entity.id}.x`, type: 'coordinate_x', p_id: entity.id, x: entity.x, temporary: true, scale: CENTRE_HOLD_WEIGHT },
+          { id: `${HOLD}${entity.id}.y`, type: 'coordinate_y', p_id: entity.id, y: entity.y, temporary: true, scale: CENTRE_HOLD_WEIGHT },
+        );
+      }
     }
     // External circles are fixed in every respect; the centre is a fixed point already,
     // the radius needs pinning here since a circle primitive has no fixed flag.
@@ -168,6 +196,15 @@ export class PlaneGcsSolver implements SolverPort {
 
 /** Marks the temporary equations a drag adds, so they never reach a diagnostic. */
 const DRAG = '__drag.';
+const HOLD = '__hold.';
+/**
+ * A curve's CENTRE resists as hard as the pointer pulls.
+ *
+ * The centre is not on the curve: it is what the curve is drawn around, so moving it
+ * moves the whole curve. Dragging a point on the rim should change the rim, not pick
+ * the circle up and carry it — which is what spreading the pull evenly did.
+ */
+const CENTRE_HOLD_WEIGHT = 0.25;
 
 /** Some constraints expand into several GCS ones, suffixed `id#n`. */
 const baseId = (id: string): string => id.split('#')[0]!;

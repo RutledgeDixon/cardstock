@@ -124,3 +124,60 @@ describe('dimensioning between two lines the rules already hold parallel', () =>
     expect(s.status).not.toBe('over-constrained');
   }, 60_000);
 });
+
+describe('dragging an arc that still has freedom', () => {
+  /**
+   * An arc with nothing holding it has five freedoms — centre, radius, and both end
+   * angles — and a pull on one end can be answered by any mixture of them. Least
+   * squares minimises the residuals of the EQUATIONS, which are a mixture of
+   * millimetres and radians, not the distance anything travels; so the cheapest answer
+   * smeared the pull across all five at once, sliding the centre 10 mm, growing the
+   * radius and opening the sweep when the user had asked for none of it.
+   *
+   * A curve's centre is not on the curve: it is what the curve is drawn around, so
+   * moving it picks the whole curve up and carries it. It now leans against being
+   * moved by someone else's drag, which settles the question least squares had no
+   * opinion about.
+   */
+  const freeArc = () => {
+    const s = new Sketch({ kind: 'origin', plane: 'xy' });
+    const centre = s.addPoint(0, 0);
+    const start = s.addPoint(30, 0), end = s.addPoint(0, 30);
+    const arc = s.addArc(centre, 30, start, end, 0, Math.PI / 2);
+    return { s, centre, start, end, arc };
+  };
+  const shape = (s: Sketch, arc: string, centre: string) => {
+    const a = s.entity(arc) as { radius: number; startAngle: number; endAngle: number };
+    const c = s.entity(centre) as { x: number; y: number };
+    return {
+      radius: a.radius,
+      sweep: ((a.endAngle - a.startAngle) * 180) / Math.PI,
+      centre: { x: c.x, y: c.y },
+    };
+  };
+
+  it('changes the radius and leaves the centre and the sweep alone', async () => {
+    const { s, centre, start, arc } = freeArc();
+    await s.solve(solver, {});
+    const before = shape(s, arc, centre);
+    // Pull one end straight outwards, 16 mm in eight moves.
+    for (let i = 1; i <= 8; i++) await s.solve(solver, {}, { point: start, x: 30 + i * 2, y: 0 });
+    const after = shape(s, arc, centre);
+
+    expect(after.radius).toBeCloseTo(46, 1);          // followed the pointer
+    expect(after.centre.x).toBeCloseTo(before.centre.x, 2);
+    expect(after.centre.y).toBeCloseTo(before.centre.y, 2);
+    expect(Math.abs(after.sweep - before.sweep)).toBeLessThan(1);
+  }, 120_000);
+
+  it('still lets the centre go where the user drags the centre itself', async () => {
+    // Resisting someone ELSE's drag is not the same as being nailed down: grab the
+    // centre and it goes where it is put.
+    const { s, centre, arc } = freeArc();
+    await s.solve(solver, {});
+    for (let i = 1; i <= 8; i++) await s.solve(solver, {}, { point: centre, x: i * 2, y: i });
+    const after = shape(s, arc, centre);
+    expect(after.centre.x).toBeCloseTo(16, 1);
+    expect(after.centre.y).toBeCloseTo(8, 1);
+  }, 120_000);
+});

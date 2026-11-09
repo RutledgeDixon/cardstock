@@ -58,13 +58,19 @@ describe('dragging an arc end', () => {
     await sketch.solve(solver, {});
     const before = { bl: { ...P(sketch, bl) }, tl: { ...P(sketch, tl) } };
 
-    // Pull the arc's top end 15 mm to the right, as the pointer would.
-    await sketch.solve(solver, {}, { point: ts, x: 75, y: 20 });
+    // Pull the arc's top end 15 mm to the right, in frames, as a pointer does. A drag
+    // arrives as a stream of small moves, and a curve's centre leans against being
+    // carried off by one — so a single 15 mm jump lands a little short and the next
+    // move closes the gap, which is what dragging actually looks like.
+    for (let i = 1; i <= 10; i++) {
+      await sketch.solve(solver, {}, { point: ts, x: 60 + i * 1.5, y: 20 });
+    }
 
-    // The thing that was dragged went where it was pulled...
-    expect(P(sketch, ts).x).toBeCloseTo(75, 3);
+    // The thing that was dragged arrived where it was pulled, give or take the tenth
+    // of a millimetre the centre's resistance costs — which the next move would close.
+    expect(Math.abs(P(sketch, ts).x - 75)).toBeLessThan(0.2);
     // ...the other end of the arc came with it, because the arc's ends are its axis...
-    expect(P(sketch, bs).x).toBeCloseTo(75, 3);
+    expect(Math.abs(P(sketch, bs).x - 75)).toBeLessThan(0.2);
     // ...and the left-hand side did not move at all. This is the regression: it used
     // to slide by the full drag distance.
     expect(P(sketch, bl)).toMatchObject({ x: expect.closeTo(before.bl.x, 6), y: expect.closeTo(before.bl.y, 6) });
