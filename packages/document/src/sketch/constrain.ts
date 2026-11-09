@@ -231,6 +231,49 @@ export function alreadyParallel(sketch: Sketch, a: SketchEntityId, b: SketchEnti
   return reached.has(b);
 }
 
+/**
+ * Why a selection cannot be dimensioned, or null when it can.
+ *
+ * Kept beside the constraint rules, and away from the viewport, because it is a
+ * question about a sketch rather than about a ring menu — and because the gate and the
+ * builder had drifted apart in both directions. Any pair containing an arc was refused,
+ * though a point or a line measures to an arc's rim exactly as it measures to a
+ * circle's; and two circles were allowed, though there is no such dimension, so the
+ * menu offered one and clicking it did nothing at all.
+ */
+export function dimensionBlocker(sketch: Sketch, selection: Iterable<string>): string | null {
+  const ids = [...selection];
+  const entities = ids.map((id) => sketch.entity(id));
+  const pick = 'Select a circle, or two things to measure between';
+
+  if (ids.length === 0) return pick;
+  if (ids.length === 1) {
+    const only = entities[0];
+    return only && isRound(only) ? null : pick;
+  }
+  if (ids.length !== 2) return 'Select two things to measure between';
+  const [a, b] = entities;
+  if (!a || !b) return 'Select two things to measure between';
+
+  // Two rims have no single gap: concentric, overlapping or apart, "the distance"
+  // means something different each time.
+  if (isRound(a) && isRound(b)) {
+    return 'Two curves have no one distance; dimension each radius, or their centres';
+  }
+
+  // A curve's own end is zero away from it, which measures nothing.
+  const ownEnd = (point: SketchGeometry, curve: SketchGeometry) => {
+    if (point.type !== 'point') return false;
+    if (curve.type === 'line') return curve.p1 === point.id || curve.p2 === point.id;
+    return curve.type === 'arc' && (curve.start === point.id || curve.end === point.id);
+  };
+  if (ownEnd(a, b) || ownEnd(b, a)) {
+    const curve = a.type === 'point' ? b : a;
+    return `That point is already an end of that ${curve.type}`;
+  }
+  return null;
+}
+
 /** Apply a constraint to a selection. @returns the reason it could not, or null. */
 export function applyConstraint(
   sketch: Sketch,

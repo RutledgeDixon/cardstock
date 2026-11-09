@@ -1,6 +1,7 @@
 import type { FeatureId, PlanePlacement, SketchGeometry, SolverPort, Vec2 } from '@cardstock/types';
 import {
-  alreadyParallel, ORIGIN_PLANES, type Document, type Sketch, SketchTools, type ToolKind,
+  alreadyParallel, dimensionBlockerFor, ORIGIN_PLANES,
+  type Document, type Sketch, SketchTools, type ToolKind,
 } from '@cardstock/document';
 import { Vector3 } from 'three';
 import type { TopoRef } from '@cardstock/document';
@@ -161,20 +162,9 @@ export class SketchSession {
 
   /** Why the selection cannot be dimensioned, or null when it can. */
   dimensionBlocker(): string | null {
-    const ids = [...this.selected];
-    const kinds = ids.map((id) => this.sketch.entity(id)?.type);
-    if (ids.length === 1) {
-      return kinds[0] === 'circle' || kinds[0] === 'arc' ? null : 'Select a circle, or two things to measure between';
-    }
-    if (ids.length !== 2) return 'Select two things to measure between';
-    if (kinds.some((k) => k === undefined)) return 'Select two things to measure between';
-    if (kinds.some((k) => k === 'arc')) return 'An arc is dimensioned by its radius and sweep; pick it alone';
-    const [a, b] = ids.map((id) => this.sketch.entity(id)!);
-    const endOf = (point: SketchGeometry, line: SketchGeometry) =>
-      point.type === 'point' && line.type === 'line' && (line.p1 === point.id || line.p2 === point.id);
-    if (endOf(a!, b!) || endOf(b!, a!)) return 'That point is already an end of that line';
-    return null;
+    return dimensionBlockerFor(this.sketch, this.selected);
   }
+
 
   #addDimension(constraint: Parameters<Sketch['addConstraint']>[0]): string {
     const id = this.sketch.addConstraint({ ...constraint, reference: true } as never);

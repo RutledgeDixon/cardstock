@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Sketch } from './sketch.js';
 import {
   APPLICABLE_CONSTRAINTS, applyConstraint, constraintFromSelection, constraintNeeds,
-  type ApplicableConstraint,
+  dimensionBlocker, type ApplicableConstraint,
 } from './constrain.js';
 
 /**
@@ -212,5 +212,60 @@ describe('more than two of the same thing', () => {
     const { sketch, ids } = lines(3);
     expect(constraintFromSelection(sketch, 'perpendicular', ids)).toMatchObject({ ok: false });
     expect(constraintFromSelection(sketch, 'perpendicular', ids.slice(0, 2))).toMatchObject({ ok: true });
+  });
+});
+
+describe('what can be dimensioned', () => {
+  /** An arc, a circle, a line and a loose point, all unrelated. */
+  const shapes = () => {
+    const sketch = new Sketch({ kind: 'origin', plane: 'xy' });
+    const hub = sketch.addPoint(0, 0);
+    const start = sketch.addPoint(30, 0), end = sketch.addPoint(0, 30);
+    const arc = sketch.addArc(hub, 30, start, end, 0, Math.PI / 2);
+    const ring = sketch.addCircle(sketch.addPoint(-50, 0), 10);
+    const line = sketch.addLine(sketch.addPoint(-40, 45), sketch.addPoint(40, 45));
+    const loose = sketch.addPoint(50, 40);
+    return { sketch, arc, ring, line, loose, arcStart: start };
+  };
+
+  it('measures a point to an arc, whichever order they were picked', () => {
+    // A blanket rule used to refuse ANY pair containing an arc, though a point
+    // measures to an arc's rim exactly as it measures to a circle's.
+    const { sketch, arc, loose } = shapes();
+    expect(dimensionBlocker(sketch, [loose, arc])).toBeNull();
+    expect(dimensionBlocker(sketch, [arc, loose])).toBeNull();
+  });
+
+  it('measures a line to an arc', () => {
+    const { sketch, arc, line } = shapes();
+    expect(dimensionBlocker(sketch, [line, arc])).toBeNull();
+  });
+
+  it('refuses two curves, which have no one distance between them', () => {
+    // Allowed before, and it built nothing: the menu offered a dimension and
+    // clicking it did nothing at all.
+    const { sketch, arc, ring } = shapes();
+    expect(dimensionBlocker(sketch, [ring, arc])).toMatch(/no one distance/);
+  });
+
+  it('refuses a curve s own end, which is zero away from it', () => {
+    const { sketch, arc, arcStart, line } = shapes();
+    expect(dimensionBlocker(sketch, [arcStart, arc])).toMatch(/already an end of that arc/);
+    const ends = sketch.entity(line) as { p1: string };
+    expect(dimensionBlocker(sketch, [ends.p1, line])).toMatch(/already an end of that line/);
+  });
+
+  it('takes a lone circle or arc as its radius, and nothing else alone', () => {
+    const { sketch, arc, ring, line, loose } = shapes();
+    expect(dimensionBlocker(sketch, [arc])).toBeNull();
+    expect(dimensionBlocker(sketch, [ring])).toBeNull();
+    expect(dimensionBlocker(sketch, [line])).toMatch(/Select a circle/);
+    expect(dimensionBlocker(sketch, [loose])).toMatch(/Select a circle/);
+  });
+
+  it('wants exactly one or two things', () => {
+    const { sketch, arc, line, loose } = shapes();
+    expect(dimensionBlocker(sketch, [])).toMatch(/Select a circle/);
+    expect(dimensionBlocker(sketch, [arc, line, loose])).toMatch(/two things/);
   });
 });
