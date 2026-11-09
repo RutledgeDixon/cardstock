@@ -219,8 +219,39 @@ function toGcsConstraints(
       return [{ id: c.id, type: 'parallel', l1_id: c.a, l2_id: c.b }];
     case 'perpendicular':
       return [{ id: c.id, type: 'perpendicular_ll', l1_id: c.a, l2_id: c.b }];
-    case 'tangent':
-      return [{ id: c.id, type: 'tangent_lc', l_id: c.a, c_id: c.b }];
+    case 'tangent': {
+      /*
+       * Routed by what the two things ARE, like a radius or an equality.
+       *
+       * GCS has a separate tangency for each pairing, and this used to name the
+       * line-to-circle one whatever was selected: an arc arrived where a line was
+       * expected and the solve died with "Expected null or instance of Line, got an
+       * instance of Curve". The order the user clicked in is not the order GCS wants
+       * either, so the pair is sorted here rather than asked of the user.
+       */
+      const kinds = { a: typeOf(c.a), b: typeOf(c.b) };
+      const line = kinds.a === 'line' ? c.a : kinds.b === 'line' ? c.b : null;
+      const curves = [c.a, c.b].filter((id) => typeOf(id) !== 'line');
+      if (line !== null) {
+        const curve = curves[0];
+        if (curve === undefined) return []; // two lines are never tangent
+        return isArc(curve)
+          ? [{ id: c.id, type: 'tangent_la', l_id: line, a_id: curve }]
+          : [{ id: c.id, type: 'tangent_lc', l_id: line, c_id: curve }];
+      }
+      const [first, second] = curves;
+      if (first === undefined || second === undefined) return [];
+      // Circle first where there is one: GCS's mixed form wants it that way round.
+      const arcs = curves.filter(isArc);
+      if (arcs.length === 2) {
+        return [{ id: c.id, type: 'tangent_aa', a1_id: first, a2_id: second }];
+      }
+      if (arcs.length === 1) {
+        const arc = arcs[0]!;
+        return [{ id: c.id, type: 'tangent_ca', c_id: first === arc ? second : first, a_id: arc }];
+      }
+      return [{ id: c.id, type: 'tangent_cc', c1_id: first, c2_id: second }];
+    }
     case 'equal': {
       // GCS's plain `equal` is for parameters, not entities: handing it entity ids
       // threw "unknown param" and the whole sketch failed to solve. Lines are equal
