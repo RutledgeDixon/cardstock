@@ -1,7 +1,7 @@
-import type React from 'react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { ResolvedCommand } from '@cardstock/commands';
+import { onRing, wedgePath } from '../shape/wedge.js';
 
 /**
  * THE submenu.
@@ -21,6 +21,15 @@ export interface SubmenuAnchor {
   readonly top: number;
   readonly left?: number;
   readonly right?: number;
+  /**
+   * The middle of the button that opened it, in viewport coordinates.
+   *
+   * A fan is a piece of a ring, and a ring has to be centred on something. Centred on
+   * the button, every slice points back at what opened it; centred anywhere else the
+   * slices lean the wrong way and the shape reads as a stack of tiles that happen to
+   * be crooked.
+   */
+  readonly pivot?: { readonly x: number; readonly y: number };
 }
 
 export interface SubmenuProps {
@@ -69,36 +78,26 @@ export interface SubmenuProps {
   readonly onLeave?: () => void;
 }
 
-/** How far the ends of the fan tilt, and how far its middle bows out, in deg and px. */
-const FAN_TILT = 10;
-const FAN_BOW = 34;
+/**
+ * The fan's ring, measured from the middle of the button it belongs to.
+ *
+ * `FAN_INNER` clears the tool strip so the slices start just off it; `FAN_OUTER` is far
+ * enough out for the longest label. One slice per item, each `FAN_STEP` of a turn, with
+ * a hair of `FAN_GAP` between them so they read as separate targets.
+ */
+const FAN_INNER = 72;
+const FAN_OUTER = 214;
+const FAN_STEP = (13 * Math.PI) / 180;
+const FAN_GAP = 0.012;
+const FAN_CORNER = 9;
+/** Straight out from the strip: a quarter turn anticlockwise of north. */
+const FAN_AXIS = -Math.PI / 2;
 
 export function Submenu({
   items, anchor, title, blocked, onRun, onClose, within, variant = 'list', onEnter, onLeave,
 }: SubmenuProps) {
   const ref = useRef<HTMLDivElement>(null);
-
-  /**
-   * Keep the flyout on screen.
-   *
-   * A group near the foot of the toolbar — Combine sits just above the pinned Export —
-   * opened a menu that ran off the bottom of the window, with the last item unreachable.
-   * Measured after layout rather than estimated from the item count, because the items
-   * wrap.
-   *
-   * The correction is written straight to the element rather than kept in state. Through
-   * state it cost a SECOND render and a second layout before the menu could be painted
-   * at all — every open, twice the work, and on a slow engine the menu appeared at the
-   * uncorrected position first and then jumped. A layout effect already runs before
-   * paint, so setting the style here lands in the same frame.
-   */
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const margin = 8;
-    const lowest = Math.max(margin, window.innerHeight - element.offsetHeight - margin);
-    element.style.top = `${Math.min(Math.max(anchor.top, margin), lowest)}px`;
-  }, [anchor.top, items.length]);
+  const fanned = variant === 'fan' && anchor.pivot !== undefined;
 
   useEffect(() => {
     if (!onClose) return;
@@ -118,6 +117,124 @@ export function Submenu({
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose, within]);
+
+  /**
+   * Keep the LIST on screen.
+   *
+   * A group near the foot of the toolbar — Combine sits just above the pinned Export —
+   * opened a menu that ran off the bottom of the window, with the last item unreachable.
+   * Measured after layout rather than estimated from the item count, because the items
+   * wrap.
+   *
+   * The correction is written straight to the element rather than kept in state. Through
+   * state it cost a SECOND render and a second layout before the menu could be painted
+   * at all — every open, twice the work. A layout effect already runs before paint, so
+   * setting the style here lands in the same frame.
+   *
+   * A fan is not moved: it is a ring centred on its button, and sliding it would point
+   * every slice somewhere other than at what opened it. It stays on screen by turning
+   * instead — see `turn` below.
+   */
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || fanned) return;
+    const margin = 8;
+    const lowest = Math.max(margin, window.innerHeight - element.offsetHeight - margin);
+    element.style.top = `${Math.min(Math.max(anchor.top, margin), lowest)}px`;
+  }, [anchor.top, items.length, fanned]);
+
+  if (fanned) {
+    const pivot = anchor.pivot!;
+    const spread = items.length * FAN_STEP;
+    /*
+     * Which way the fan points.
+     *
+     * Straight out from the strip, unless that would run it off the top or the bottom —
+     * then it swings far enough to fit, which keeps every slice pointing back at the
+     * button rather than sliding the whole ring away from it.
+     */
+    /*
+     * How far to turn the fan so it fits on screen.
+     *
+     * Solved rather than nudged. The lowest point of the fan sits at
+     * `pivot.y + OUTER·sin(spread/2 − turn)` and the highest at
+     * `pivot.y − OUTER·sin(spread/2 + turn)`, so asking each to stay inside the
+     * margins gives a range of turns that fit, and the answer is the one in that range
+     * closest to no turn at all. An approximation got a fan one pixel off the bottom
+     * of the window, which is exactly the kind of thing a margin is supposed to stop.
+     */
+    const turn = (() => {
+      const margin = 12;
+      const half = spread / 2;
+      const reach = (room: number) => Math.asin(Math.max(-1, Math.min(1, room / FAN_OUTER)));
+      const lowest = half - reach(window.innerHeight - margin - pivot.y);
+      const highest = reach(pivot.y - margin) - half;
+      if (lowest > highest) return (lowest + highest) / 2; // too tall to fit either way
+      return Math.max(lowest, Math.min(0, highest));
+    })();
+
+    return createPortal(
+      <div
+        ref={ref}
+        className="submenu"
+        data-variant="fan"
+        style={{ top: pivot.y - FAN_OUTER, left: pivot.x - FAN_OUTER }}
+        onPointerEnter={onEnter}
+        onPointerLeave={onLeave}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <svg
+          width={FAN_OUTER * 2}
+          height={FAN_OUTER * 2}
+          viewBox={`${-FAN_OUTER} ${-FAN_OUTER} ${FAN_OUTER * 2} ${FAN_OUTER * 2}`}
+          role="menu"
+          aria-label={title}
+        >
+          {items.map(({ command, enabled, active }, index) => {
+            const disabled = enabled !== true;
+            // Counted DOWN from the top of the fan, so the group reads top to bottom
+            // in the order it was declared. Angles here grow clockwise from north, and
+            // the fan points left, so a bigger angle is a higher slice.
+            const middle = FAN_AXIS + turn + spread / 2 - (index + 0.5) * FAN_STEP;
+            const path = wedgePath({
+              inner: FAN_INNER, outer: FAN_OUTER,
+              from: middle - FAN_STEP / 2 + FAN_GAP,
+              to: middle + FAN_STEP / 2 - FAN_GAP,
+              corner: FAN_CORNER,
+            });
+            // Centred in the slice and left UPRIGHT. The fan points sideways, so the
+            // slices are roughly horizontal anyway, and text turned to follow each one
+            // is harder to read for no gain — the slice already says which is which.
+            const at = onRing((FAN_INNER + FAN_OUTER) / 2, middle);
+            return (
+              <g
+                key={command.id}
+                className={`fan-item${active ? ' is-active' : ''}${disabled ? ' is-disabled' : ''}`}
+                role="menuitem"
+                tabIndex={disabled ? -1 : 0}
+                aria-disabled={disabled || undefined}
+                aria-label={command.title}
+                data-command={command.id}
+                style={{ animationDelay: `${index * 22}ms` }}
+                onClick={() => { if (!disabled) onRun(command.id); }}
+                onKeyDown={(e) => {
+                  if (!disabled && (e.key === 'Enter' || e.key === ' ')) onRun(command.id);
+                }}
+              >
+                <title>{disabled ? String(enabled) : (command.hint ?? command.title)}</title>
+                <path className="fan-slice" d={path} />
+                <text className="fan-text" x={at.x} y={at.y}>
+                  <tspan className="fan-icon">{command.icon}</tspan>
+                  <tspan className="fan-label" dx="7">{command.title}</tspan>
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>,
+      document.body,
+    );
+  }
 
   return createPortal(
     <div
@@ -140,22 +257,8 @@ export function Submenu({
     >
       {title && <div className="submenu-title">{title}</div>}
       {blocked && <div className="submenu-blocked">{blocked}</div>}
-      {items.map(({ command, enabled, active }, index) => {
+      {items.map(({ command, enabled, active }) => {
         const disabled = enabled !== true;
-        /*
-         * Where this tile sits on the arc.
-         *
-         * `across` runs -0.5 to 0.5 down the fan, so the tilt runs evenly from one end
-         * to the other and the bow — a parabola, widest in the middle — pushes the
-         * middle tiles furthest out. Worked out here rather than in CSS because CSS
-         * cannot square a number, and because the stagger wants the same index.
-         */
-        const across = items.length > 1 ? index / (items.length - 1) - 0.5 : 0;
-        const fan = variant === 'fan' ? {
-          '--tilt': `${(across * FAN_TILT * 2).toFixed(2)}deg`,
-          '--bow': `${((0.25 - across * across) * FAN_BOW).toFixed(1)}px`,
-          '--step': String(index),
-        } as React.CSSProperties : undefined;
         return (
           <button
             key={command.id}
@@ -165,7 +268,6 @@ export function Submenu({
             disabled={disabled}
             title={disabled ? String(enabled) : (command.hint ?? command.title)}
             data-command={command.id}
-            {...(fan ? { style: fan } : {})}
             onClick={() => onRun(command.id)}
           >
             <span className="submenu-icon" aria-hidden="true">{command.icon}</span>

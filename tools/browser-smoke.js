@@ -241,8 +241,10 @@ window.__smoke = async function smoke() {
     await sleep(200);
     check('submenuDoesNotJump', rect() === atOpen);
     check('submenuSurvivesHover', !!document.querySelector('.submenu'));
+    // Items, not buttons: the tool strip's groups are drawn as pie slices, so each
+    // one is an SVG group carrying its command rather than an HTML button.
     check('submenuHasShapes',
-      [...document.querySelectorAll('.submenu button')].length === 3);
+      [...document.querySelectorAll('.submenu [data-command]')].length === 3);
     document.querySelector('.submenu')?.dispatchEvent(
       new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     await sleep(600);
@@ -260,9 +262,14 @@ window.__smoke = async function smoke() {
       await sleep(250);
       const menu = document.querySelector('.submenu');
       if (!menu) { allOpen = false; continue; }
-      const r = menu.getBoundingClientRect();
-      if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0) allOnScreen = false;
-      if (menu.querySelectorAll('button').length < 2) allPopulated = false;
+      // The fan's own box is the whole ring, most of it empty, so measure what is
+      // actually drawn: the slices.
+      const drawn = [...menu.querySelectorAll('[data-command]')].map((i) => i.getBoundingClientRect());
+      const top = Math.min(...drawn.map((d) => d.top));
+      const bottom = Math.max(...drawn.map((d) => d.bottom));
+      const left = Math.min(...drawn.map((d) => d.left));
+      if (top < 0 || bottom > window.innerHeight || left < 0) allOnScreen = false;
+      if (drawn.length < 2) allPopulated = false;
       groupSlot.dispatchEvent(
         new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
       await sleep(600);
@@ -322,7 +329,9 @@ window.__smoke = async function smoke() {
   document.querySelector('[data-command="create.shape"]')?.closest('.toolslot')
     ?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
   await sleep(220);
-  document.querySelector('.submenu [data-command="primitive.cylinder"]')?.click();
+  // An SVG group has no click() in every engine: dispatch the event.
+  document.querySelector('.submenu [data-command="primitive.cylinder"]')
+    ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   await sleep(1400);
   check('addingShapeAddsFeature', doc.features.length === featuresBefore + 1);
   check('addingShapeAddsVisibleBody', viewer.bodies.size === bodiesBefore + 1);

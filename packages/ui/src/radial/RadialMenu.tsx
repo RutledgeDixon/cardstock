@@ -5,6 +5,7 @@ import {
   type ResolvedCommand, layoutRadial, sectorOffset,
 } from '@cardstock/commands';
 import { Submenu } from '../submenu/Submenu.js';
+import { onRing, wedgePath as roundedWedge } from '../shape/wedge.js';
 
 /**
  * The radial context menu.
@@ -56,60 +57,21 @@ const GAP = 0.03;
 const SPAN = (Math.PI * 2) / RADIAL_SECTORS;
 
 /** A point on the ring, in the SVG's own coordinates. Angle is clockwise from north. */
-const point = (radius: number, angle: number) => ({
-  x: radius * Math.sin(angle),
-  y: -radius * Math.cos(angle),
-});
+const point = onRing;
 
 /** How much each of a wedge's four corners is rounded off, in SVG units. */
 const CORNER = 7;
 
-/**
- * One wedge of the ring: an arc out at the rim, back along the inner edge, with its
- * four corners rounded.
- *
- * Same shape, softer corners. Each corner is cut back along both of the edges that meet
- * there and bridged with a quadratic through where the corner used to be — so the arcs
- * stay arcs at the radii they always had, and only the last few units before each
- * corner change. The inner corners are cut back by a bigger ANGLE than the outer ones
- * for the same distance, since the same arc length is more of a turn on a smaller
- * radius.
- *
- * A 45-degree span never needs the large-arc flag; the sweep flags are 1 outbound and 0
- * back, which is what traces the band rather than a bow tie.
- */
+/** One sector of the ring, through the rounded slice every menu here is drawn from. */
 function wedgePath(sector: number): string {
   const centre = sector * SPAN;
-  const from = centre - SPAN / 2 + GAP;
-  const to = centre + SPAN / 2 - GAP;
-
-  // Keep the rounding smaller than the edges it has to fit between.
-  const band = (OUTER - INNER) / 2;
-  const r = Math.min(CORNER, band, ((to - from) * INNER) / 2);
-  const outerStep = r / OUTER;
-  const innerStep = r / INNER;
-
-  const p = (radius: number, angle: number) => {
-    const at = point(radius, angle);
-    return `${at.x.toFixed(2)} ${at.y.toFixed(2)}`;
-  };
-
-  return [
-    // Rim, from one rounded corner to the other.
-    `M ${p(OUTER, from + outerStep)}`,
-    `A ${OUTER} ${OUTER} 0 0 1 ${p(OUTER, to - outerStep)}`,
-    `Q ${p(OUTER, to)} ${p(OUTER - r, to)}`,
-    // Down the trailing edge.
-    `L ${p(INNER + r, to)}`,
-    `Q ${p(INNER, to)} ${p(INNER, to - innerStep)}`,
-    // Back along the inner edge.
-    `A ${INNER} ${INNER} 0 0 0 ${p(INNER, from + innerStep)}`,
-    `Q ${p(INNER, from)} ${p(INNER + r, from)}`,
-    // Up the leading edge to where it began.
-    `L ${p(OUTER - r, from)}`,
-    `Q ${p(OUTER, from)} ${p(OUTER, from + outerStep)}`,
-    'Z',
-  ].join(' ');
+  return roundedWedge({
+    inner: INNER,
+    outer: OUTER,
+    from: centre - SPAN / 2 + GAP,
+    to: centre + SPAN / 2 - GAP,
+    corner: CORNER,
+  });
 }
 
 export function RadialMenu({

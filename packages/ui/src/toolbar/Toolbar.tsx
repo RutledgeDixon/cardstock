@@ -21,7 +21,9 @@ export function Toolbar({
   onRun: (id: string) => void;
 }) {
   const entries = registry.toolbar(state);
-  const [openGroup, setOpenGroup] = useState<{ id: string; top: number; right: number } | null>(null);
+  const [openGroup, setOpenGroup] = useState<
+    { id: string; top: number; right: number; pivot: { x: number; y: number } } | null
+  >(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
 
@@ -46,9 +48,14 @@ export function Toolbar({
     // Butt it right against the panel: a gap the pointer must cross is a gap it can
     // leave through.
     const right = window.innerWidth - (rect?.left ?? 0);
+    // The middle of the button, which is what the fan is a ring around.
+    const pivot = {
+      x: (rect?.left ?? 0) + (rect?.width ?? 0) / 2,
+      y: (rect?.top ?? 0) + (rect?.height ?? 0) / 2,
+    };
     setOpenGroup((current) => (
       // Already placed: leave it exactly where it is.
-      current?.id === id ? current : { id, top, right }
+      current?.id === id ? current : { id, top, right, pivot }
     ));
   };
   // A grace period, so a diagonal move toward the flyout does not close it en route.
@@ -111,7 +118,7 @@ export function Toolbar({
             {isGroup && open && (
               <Submenu
                 items={registry.childrenOf(command.id, state)}
-                anchor={{ top: openGroup!.top, right: openGroup!.right }}
+                anchor={{ top: openGroup!.top, right: openGroup!.right, pivot: openGroup!.pivot }}
                 {...(enabled !== true ? { blocked: String(enabled) } : {})}
                 onRun={(id) => { onRun(id); setOpenGroup(null); }}
                 onClose={() => setOpenGroup(null)}

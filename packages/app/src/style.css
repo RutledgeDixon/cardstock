@@ -237,39 +237,49 @@ b { color: var(--accent); font-weight: 600; }
   to { opacity: 1; transform: none; }
 }
 
-/* The tool strip's groups: a sweep of separate tiles out of the button, rather than a
-   panel of rows. The items are siblings of equal weight, and on an arc each one is its
-   own target instead of a line to read down. */
+/* The tool strip's groups: pie slices of a ring centred on the button that opened
+   them, so every one points back at where it came from. */
 .submenu[data-variant="fan"] {
   background: none; border: none; box-shadow: none; backdrop-filter: none;
-  padding: 0; gap: 7px; min-width: 0;
-  align-items: flex-end;
+  padding: 0; min-width: 0; display: block;
   animation: none;
+  /* The ring's box is square and mostly empty; only the slices take the pointer. */
+  pointer-events: none;
 }
-.submenu[data-variant="fan"] .submenu-item {
-  background: #212731f7; border: 1px solid var(--panel-edge);
-  border-radius: 13px; box-shadow: 0 6px 18px #0008;
-  backdrop-filter: blur(10px);
-  padding: 10px 15px; min-width: 156px;
-  /* Out along the arc, and turned to follow it. */
-  transform: translateX(calc(-1 * var(--bow, 0px))) rotate(var(--tilt, 0deg));
-  transform-origin: right center;
-  /* Each tile arrives just after the one above it, so the group unfolds. */
-  animation: fan-in 150ms cubic-bezier(.2, .8, .3, 1) backwards;
-  animation-delay: calc(var(--step, 0) * 22ms);
-}
-.submenu[data-variant="fan"] .submenu-item:hover:not(:disabled) {
-  background: #2f3a4a; border-color: #4f77b8;
-}
+.submenu[data-variant="fan"] svg { overflow: visible; }
 
+.fan-item { pointer-events: auto; cursor: pointer; outline: none; }
+.fan-item.is-disabled { cursor: default; }
+.fan-slice {
+  fill: #212731f7;
+  stroke: var(--panel-edge);
+  stroke-width: 1;
+  transition: fill 90ms ease-out, stroke 90ms ease-out;
+}
+.fan-item:hover:not(.is-disabled) .fan-slice,
+.fan-item:focus-visible .fan-slice { fill: #2f3a4a; stroke: #4f77b8; }
+.fan-item:focus-visible .fan-slice { stroke-width: 2; }
+.fan-item.is-disabled .fan-slice { fill: #1b1f27d9; }
+.fan-item.is-disabled text { fill: #565d6a; }
+
+.fan-text {
+  fill: var(--ink); dominant-baseline: middle; text-anchor: middle;
+  pointer-events: none; user-select: none;
+}
+.fan-icon { font-size: 15px; }
+.fan-label { font-size: 11.5px; }
+.fan-item.is-active .fan-text { fill: var(--accent); }
+
+/* Each slice swings out just after the one before it, so the group unfolds. */
+.fan-item { animation: fan-in 150ms cubic-bezier(.2, .8, .3, 1) backwards; }
 @keyframes fan-in {
-  from { opacity: 0; transform: translateX(14px) rotate(var(--tilt, 0deg)) scale(.97); }
-  to { opacity: 1; transform: translateX(calc(-1 * var(--bow, 0px))) rotate(var(--tilt, 0deg)); }
+  from { opacity: 0; transform: scale(.94); }
+  to { opacity: 1; transform: none; }
 }
 
 /* Someone who has asked for less motion gets the menu, just not the movement. */
 @media (prefers-reduced-motion: reduce) {
-  .submenu, .submenu[data-variant="fan"] .submenu-item { animation: none; }
+  .submenu, .fan-item { animation: none; }
 }
 /* Why the group is unavailable, said INSIDE the flyout: a group's tooltip cannot be
    reached, because hovering it opens the menu instead. */
