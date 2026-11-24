@@ -223,6 +223,53 @@ b { color: var(--accent); font-weight: 600; }
   background: #212731f7; border: 1px solid var(--panel-edge); border-radius: 7px;
   backdrop-filter: blur(10px);
   box-shadow: 0 6px 20px #0008;
+
+  /* Out of the panel that opened it, rather than simply being there. Short enough to
+     read as the menu arriving rather than as waiting for it: a flyout you have to wait
+     on is worse than one that just appears. */
+  animation: submenu-in 110ms cubic-bezier(.2, .7, .3, 1);
+}
+.submenu[data-grow="left"] { transform-origin: right top; }
+.submenu[data-grow="right"] { transform-origin: left top; }
+
+@keyframes submenu-in {
+  from { opacity: 0; transform: scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The tool strip's groups: a sweep of separate tiles out of the button, rather than a
+   panel of rows. The items are siblings of equal weight, and on an arc each one is its
+   own target instead of a line to read down. */
+.submenu[data-variant="fan"] {
+  background: none; border: none; box-shadow: none; backdrop-filter: none;
+  padding: 0; gap: 7px; min-width: 0;
+  align-items: flex-end;
+  animation: none;
+}
+.submenu[data-variant="fan"] .submenu-item {
+  background: #212731f7; border: 1px solid var(--panel-edge);
+  border-radius: 13px; box-shadow: 0 6px 18px #0008;
+  backdrop-filter: blur(10px);
+  padding: 10px 15px; min-width: 156px;
+  /* Out along the arc, and turned to follow it. */
+  transform: translateX(calc(-1 * var(--bow, 0px))) rotate(var(--tilt, 0deg));
+  transform-origin: right center;
+  /* Each tile arrives just after the one above it, so the group unfolds. */
+  animation: fan-in 150ms cubic-bezier(.2, .8, .3, 1) backwards;
+  animation-delay: calc(var(--step, 0) * 22ms);
+}
+.submenu[data-variant="fan"] .submenu-item:hover:not(:disabled) {
+  background: #2f3a4a; border-color: #4f77b8;
+}
+
+@keyframes fan-in {
+  from { opacity: 0; transform: translateX(14px) rotate(var(--tilt, 0deg)) scale(.97); }
+  to { opacity: 1; transform: translateX(calc(-1 * var(--bow, 0px))) rotate(var(--tilt, 0deg)); }
+}
+
+/* Someone who has asked for less motion gets the menu, just not the movement. */
+@media (prefers-reduced-motion: reduce) {
+  .submenu, .submenu[data-variant="fan"] .submenu-item { animation: none; }
 }
 /* Why the group is unavailable, said INSIDE the flyout: a group's tooltip cannot be
    reached, because hovering it opens the menu instead. */

@@ -116,6 +116,7 @@ export function Toolbar({
                 onRun={(id) => { onRun(id); setOpenGroup(null); }}
                 onClose={() => setOpenGroup(null)}
                 within={panelRef}
+                variant="fan"
                 onEnter={() => hold(command.id)}
                 onLeave={release}
               />

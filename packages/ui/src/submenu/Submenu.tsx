@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { ResolvedCommand } from '@cardstock/commands';
@@ -54,12 +55,26 @@ export interface SubmenuProps {
    * it — the obvious thing to do with a button — shut the menu again.
    */
   readonly within?: { readonly current: HTMLElement | null };
+  /**
+   * How it is laid out.
+   *
+   * `list` is a panel of rows — right for a menu hanging off a row in a box, where the
+   * rows it belongs to are already a list. `fan` gives each item its own tile and sweeps
+   * them along an arc out of the button that opened them, which is what the tool strip
+   * down the side wants: the items are siblings of equal weight, not an ordered list,
+   * and the arc makes each one its own target rather than a line to read down.
+   */
+  readonly variant?: 'list' | 'fan';
   readonly onEnter?: () => void;
   readonly onLeave?: () => void;
 }
 
+/** How far the ends of the fan tilt, and how far its middle bows out, in deg and px. */
+const FAN_TILT = 10;
+const FAN_BOW = 34;
+
 export function Submenu({
-  items, anchor, title, blocked, onRun, onClose, within, onEnter, onLeave,
+  items, anchor, title, blocked, onRun, onClose, within, variant = 'list', onEnter, onLeave,
 }: SubmenuProps) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -108,6 +123,11 @@ export function Submenu({
     <div
       ref={ref}
       className="submenu"
+      data-variant={variant}
+      // Which way it grows, so it can appear to come OUT of the thing that opened it:
+      // the toolbar's groups grow leftwards from the right-hand panel, the feature
+      // tree's grow rightwards from the left-hand one.
+      data-grow={anchor.right !== undefined ? 'left' : 'right'}
       style={{
         top: anchor.top,
         ...(anchor.left !== undefined ? { left: anchor.left } : {}),
@@ -120,8 +140,22 @@ export function Submenu({
     >
       {title && <div className="submenu-title">{title}</div>}
       {blocked && <div className="submenu-blocked">{blocked}</div>}
-      {items.map(({ command, enabled, active }) => {
+      {items.map(({ command, enabled, active }, index) => {
         const disabled = enabled !== true;
+        /*
+         * Where this tile sits on the arc.
+         *
+         * `across` runs -0.5 to 0.5 down the fan, so the tilt runs evenly from one end
+         * to the other and the bow — a parabola, widest in the middle — pushes the
+         * middle tiles furthest out. Worked out here rather than in CSS because CSS
+         * cannot square a number, and because the stagger wants the same index.
+         */
+        const across = items.length > 1 ? index / (items.length - 1) - 0.5 : 0;
+        const fan = variant === 'fan' ? {
+          '--tilt': `${(across * FAN_TILT * 2).toFixed(2)}deg`,
+          '--bow': `${((0.25 - across * across) * FAN_BOW).toFixed(1)}px`,
+          '--step': String(index),
+        } as React.CSSProperties : undefined;
         return (
           <button
             key={command.id}
@@ -131,6 +165,7 @@ export function Submenu({
             disabled={disabled}
             title={disabled ? String(enabled) : (command.hint ?? command.title)}
             data-command={command.id}
+            {...(fan ? { style: fan } : {})}
             onClick={() => onRun(command.id)}
           >
             <span className="submenu-icon" aria-hidden="true">{command.icon}</span>
