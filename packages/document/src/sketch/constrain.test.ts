@@ -255,17 +255,53 @@ describe('what can be dimensioned', () => {
     expect(dimensionBlocker(sketch, [ends.p1, line])).toMatch(/already an end of that line/);
   });
 
-  it('takes a lone circle or arc as its radius, and nothing else alone', () => {
+  it('takes a lone curve as its radius and a lone line as its length', () => {
     const { sketch, arc, ring, line, loose } = shapes();
     expect(dimensionBlocker(sketch, [arc])).toBeNull();
     expect(dimensionBlocker(sketch, [ring])).toBeNull();
-    expect(dimensionBlocker(sketch, [line])).toMatch(/Select a circle/);
-    expect(dimensionBlocker(sketch, [loose])).toMatch(/Select a circle/);
+    // A line alone means its length — the same dimension as picking its two ends.
+    expect(dimensionBlocker(sketch, [line])).toBeNull();
+    // A point alone measures nothing.
+    expect(dimensionBlocker(sketch, [loose])).toMatch(/Select a circle or a line/);
+  });
+
+  it('will not measure the same line twice, or a reference edge at all', () => {
+    const { sketch, line } = shapes();
+    const ends = sketch.entity(line) as { p1: string; p2: string };
+    sketch.addConstraint({ type: 'distance', a: ends.p1, b: ends.p2, value: 80 });
+    expect(dimensionBlocker(sketch, [line])).toMatch(/already has a length/);
   });
 
   it('wants exactly one or two things', () => {
     const { sketch, arc, line, loose } = shapes();
     expect(dimensionBlocker(sketch, [])).toMatch(/Select a circle/);
     expect(dimensionBlocker(sketch, [arc, line, loose])).toMatch(/two things/);
+  });
+});
+
+describe('midpoint', () => {
+  it('holds a free point at the middle of a line', () => {
+    const { sketch, ids } = square();
+    const m = sketch.addPoint(9, 3);
+    expect(applyConstraint(sketch, 'midpoint', [m, ids.bottom!])).toBeNull();
+    expect(sketch.constraints.find((c) => c.type === 'midpoint'))
+      .toMatchObject({ point: m, line: ids.bottom });
+  });
+
+  it('refuses a line\'s own end, and anything but one point and one line', () => {
+    const { sketch, ids } = square();
+    expect(applyConstraint(sketch, 'midpoint', [ids.b!, ids.bottom!]))
+      .toBe('That point is an end of that line, not its middle');
+    expect(applyConstraint(sketch, 'midpoint', [ids.bottom!])).toBe('Select a point and a line');
+    expect(applyConstraint(sketch, 'midpoint', [ids.centre!, ids.bottom!, ids.top!]))
+      .toBe('Select a point and a line');
+  });
+
+  it('will not stack on a point-on-line rule it already includes', () => {
+    const { sketch, ids } = square();
+    const m = sketch.addPoint(9, 1);
+    expect(applyConstraint(sketch, 'pointOnLine', [m, ids.bottom!])).toBeNull();
+    expect(applyConstraint(sketch, 'midpoint', [m, ids.bottom!]))
+      .toBe('Remove the point-on-line rule first; midpoint includes it');
   });
 });

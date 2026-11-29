@@ -217,6 +217,13 @@ export class SketchSession {
       if (isCircle(first)) {
         return this.#addDimension({ type: 'radius', entity: first.id, value: round((first as { radius: number }).radius) });
       }
+      if (first.type === 'line') {
+        // Exactly what shift-clicking its two ends and dimensioning would make, so the
+        // two routes cannot disagree about what a line's length is.
+        const a = this.sketch.entity(first.p1), b = this.sketch.entity(first.p2);
+        if (a?.type !== 'point' || b?.type !== 'point') return null;
+        return this.#addDimension({ type: 'distance', a: a.id, b: b.id, value: round(distance2(a, b)) });
+      }
       return null;
     }
 

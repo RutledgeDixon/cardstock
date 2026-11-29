@@ -17,7 +17,7 @@ export type ConstrainResult =
 /** Constraints a user can apply to a selection, in the order they belong in a menu. */
 export const APPLICABLE_CONSTRAINTS = [
   'coincident', 'horizontal', 'vertical', 'parallel', 'perpendicular',
-  'tangent', 'equal', 'concentric', 'pointOnLine', 'pointOnCircle', 'symmetric', 'fix',
+  'tangent', 'equal', 'concentric', 'pointOnLine', 'midpoint', 'pointOnCircle', 'symmetric', 'fix',
 ] as const;
 
 export type ApplicableConstraint = (typeof APPLICABLE_CONSTRAINTS)[number];
@@ -32,6 +32,7 @@ const LABELS: Record<ApplicableConstraint, string> = {
   equal: 'Equal',
   concentric: 'Concentric',
   pointOnLine: 'Point on line',
+  midpoint: 'Midpoint',
   pointOnCircle: 'Point on circle',
   symmetric: 'Symmetric',
   fix: 'Fix in place',
@@ -48,6 +49,7 @@ const NEEDS: Record<ApplicableConstraint, string> = {
   equal: 'Select two or more lines, or two or more circles',
   concentric: 'Select two or more circles',
   pointOnLine: 'Select a point and a line',
+  midpoint: 'Select a point and a line',
   pointOnCircle: 'Select a point and a circle',
   symmetric: 'Select two points and a line',
   fix: 'Select one or more points',
@@ -167,6 +169,21 @@ export function constraintFromSelection(
       return one({ type, point: point.id, line: line.id });
     }
 
+    case 'midpoint': {
+      if (points.length !== 1 || lines.length !== 1 || entities.length !== 2) return no();
+      const point = points[0]!, line = lines[0]!;
+      // A line's end cannot also be its middle, short of the line having no length.
+      if (line.p1 === point.id || line.p2 === point.id) {
+        return { ok: false, reason: 'That point is an end of that line, not its middle' };
+      }
+      // Halfway along is already ON the line, so a point-on-line rule there is one
+      // equation too many and the solver would flag the pair as redundant.
+      if (sketch.constraints.some((c) => c.type === 'pointOnLine' && c.point === point.id && c.line === line.id)) {
+        return { ok: false, reason: 'Remove the point-on-line rule first; midpoint includes it' };
+      }
+      return one({ type, point: point.id, line: line.id });
+    }
+
     case 'pointOnCircle': {
       if (points.length !== 1 || round.length !== 1) return no();
       const point = points[0]!, circle = round[0]!;
@@ -244,12 +261,21 @@ export function alreadyParallel(sketch: Sketch, a: SketchEntityId, b: SketchEnti
 export function dimensionBlocker(sketch: Sketch, selection: Iterable<string>): string | null {
   const ids = [...selection];
   const entities = ids.map((id) => sketch.entity(id));
-  const pick = 'Select a circle, or two things to measure between';
+  const pick = 'Select a circle or a line, or two things to measure between';
 
   if (ids.length === 0) return pick;
   if (ids.length === 1) {
     const only = entities[0];
-    return only && isRound(only) ? null : pick;
+    if (only && isRound(only)) return null;
+    if (only?.type === 'line') {
+      // A line alone means its length — the same dimension as picking its two ends.
+      // A reference edge has both ends fixed, so its length is not the sketch's to set.
+      if (only.external) return 'A reference line\'s length is fixed; dimension to it instead';
+      const measured = sketch.constraints.some((c) => c.type === 'distance'
+        && ((c.a === only.p1 && c.b === only.p2) || (c.a === only.p2 && c.b === only.p1)));
+      return measured ? 'This line already has a length; edit or delete that one' : null;
+    }
+    return pick;
   }
   if (ids.length !== 2) return 'Select two things to measure between';
   const [a, b] = entities;

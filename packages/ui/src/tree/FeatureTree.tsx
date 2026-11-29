@@ -23,14 +23,7 @@ export function FeatureTree({
   rows: readonly FeatureRow[];
   focused: FeatureId | null;
   onFocus: (id: FeatureId) => void;
-  /**
-   * Where to hang the row's menu, butted against the side of the tree.
-   *
-   * The ROW's edge, not the pointer's position: the toolbar's groups fly out from the
-   * side of their panel, and a menu that appears wherever the cursor happened to be is
-   * the style of right-clicking a thing in 3D space, which a list in a box is not.
-   */
-  onContextMenu: (id: FeatureId, at: { top: number; left: number }) => void;
+  onContextMenu: (id: FeatureId, at: { x: number; y: number }) => void;
   onReorder: (id: FeatureId, toIndex: number) => void;
 }) {
   return (
@@ -54,8 +47,7 @@ export function FeatureTree({
             onContextMenu={(e) => {
               e.preventDefault();
               onFocus(row.id);
-              const rect = e.currentTarget.getBoundingClientRect();
-              onContextMenu(row.id, { top: rect.top, left: rect.right });
+              onContextMenu(row.id, { x: e.clientX, y: e.clientY });
             }}
             title={row.message ?? `${row.type}`}
             style={{ paddingLeft: 4 + (row.depth ?? 0) * 14 }}
