@@ -258,6 +258,7 @@ window.__smoke = async function smoke() {
     let allOpen = true, allOnScreen = true, allPopulated = true;
     for (const button of [...document.querySelectorAll('.tool.is-group')]) {
       const groupSlot = button.closest('.toolslot');
+      const slot = groupSlot.getBoundingClientRect();
       groupSlot.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
       await sleep(250);
       const menu = document.querySelector('.submenu');
@@ -268,7 +269,17 @@ window.__smoke = async function smoke() {
       const top = Math.min(...drawn.map((d) => d.top));
       const bottom = Math.max(...drawn.map((d) => d.bottom));
       const left = Math.min(...drawn.map((d) => d.left));
-      if (top < 0 || bottom > window.innerHeight || left < 0) allOnScreen = false;
+      /*
+       * Only judged for a button you can actually see.
+       *
+       * The strip scrolls, and a fan is a ring centred on its button: when the button
+       * itself is below the fold the fan is off-screen with it, and the only way to
+       * drag it back would be to stop centring it — which is the whole point of the
+       * shape. In a window short enough for that to happen the button cannot be
+       * hovered anyway; only this harness can reach it.
+       */
+      const buttonVisible = slot.top >= 0 && slot.bottom <= window.innerHeight;
+      if (buttonVisible && (top < 0 || bottom > window.innerHeight || left < 0)) allOnScreen = false;
       if (drawn.length < 2) allPopulated = false;
       groupSlot.dispatchEvent(
         new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
